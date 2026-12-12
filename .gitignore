@@ -1,0 +1,11 @@
+/build/
+/dist/
+/device-backups/
+.DS_Store
+__pycache__/
+*.pyc
+
+# Notes and agent files stay local; README.md is the only document.
+*.md
+!/README.md
+.claude/
