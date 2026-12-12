@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#ifndef FIELD_SCREEN_H
+#define FIELD_SCREEN_H
+
+#include "field_measure.h"
+#include "field_wire.h"
+
+enum { FIELD_CENTER = FIELD_POINTS / 2, FIELD_PREFS_TAG = 0xF6 };
+typedef struct {
+  float terms[3][2];  // Previous Ed, Es, Er at the exact same frequency.
+  float raw[2], before[3];
+  bool previous;
+} field_cal_effect_t;
+
+// One flash page per band: the three raw standards as Q14 fixed point.
+// count is the number of standards present (3 = a complete calibration).
+typedef struct {
+  uint32_t magic, start_hz, step_hz;
+  uint16_t count, bw;
+  int16_t data[3][FIELD_POINTS][2];    // OPEN, SHORT, LOAD
+  uint32_t checksum;
+} field_record_t;
+enum { FIELD_RECORD_MAGIC = 0x46434131 };
+
+// Stored in the reserved bytes of the board configuration record.
+typedef struct {
+  uint8_t tag, band, tight, view;      // tight selects the SWR 1.5 limit
+  uint16_t skip;                       // bit per band: used without calibration by choice
+  uint8_t cursor[FIELD_BAND_COUNT];    // operating frequency per band, as a sample index
+} field_prefs_t;
+
+// The instrument display owns this state. Keep a completed CH0 frame so an
+// interrupted sweep cannot change Hold, the pinned reference or USB data.
+typedef struct {
+  float frame[FIELD_POINTS][2];
+  int16_t ys[2][FIELD_POINTS];         // chart rows in 1/16 px, per trace
+  uint16_t ref[FIELD_POINTS];          // pinned sweep A as SWR x 100, 0 if absent
+  field_summary_t summary;
+  field_edge_history_t history;
+  field_wire_request_t request;
+  field_wire_sweep_t observations[3];
+  field_wire_result_t baseline, result;
+  float reference, recent[3], spot[2];
+  field_cal_effect_t effect;
+  uint32_t generation;
+  uint16_t scan_swr[FIELD_BAND_COUNT]; // band scan: lowest in-band SWR x 100, 0 = no reading
+  uint8_t scan_at[FIELD_BAND_COUNT];   // its sample index; bit 7 = measured without calibration
+  uint8_t order[FIELD_BAND_COUNT];     // bands by rising scan_swr
+  int8_t focus;
+  uint8_t page, view, shown, band, group, cursor, target, best, step, count, repeats, spots;
+  bool running, valid, cal, raw, stable_edge, compare, failed, second, stale;
+} field_state_t;
+
+// True while the instrument display owns the sweep. False under USB control.
+extern volatile bool field_active;
+void field_open(void);                 // start or resume the instrument display
+void field_close(void);                // hand the sweep to USB and say so on screen
+bool field_running(void);
+int field_spot(void);                  // sample index for single-frequency acquisition, or -1
+void field_complete(const float samples[][2]);
+void field_idle(void);                 // call often: saves changed settings once they settle
+void field_touch(int x, int y);
+void field_lever(int direction);       // signed cursor steps, 0 push, 2 long push
+void field_describe(char *t, int n);   // page, band and calibration, for USB info
+
+// Board integration, also supplied by the host replay fixture.
+field_state_t *field_workspace(void);
+field_prefs_t *field_prefs(void);
+void field_prefs_save(void);
+uint32_t field_now(void);              // milliseconds, free running
+// Set the exact band grid. Recall the band slot if it holds a matching
+// calibration. Returns whether corrected data is available.
+bool field_select_grid(const field_band_t *preset, int slot);
+bool field_slot_ok(const field_band_t *preset, int slot);
+bool field_center_terms(float terms[3][2]);
+// Measure one standard (0 OPEN, 1 SHORT, 2 LOAD) on a band grid and add it
+// to the band record in flash. After LOAD the record is a complete calibration.
+bool field_capture_band(const field_band_t *preset, int slot, unsigned step);
+void field_cancel_cal(void);
+bool field_grid_ok(const field_band_t *preset);
+void field_touch_setup(void);
+void field_firmware_update(void);
+extern const char field_version[];
+#endif

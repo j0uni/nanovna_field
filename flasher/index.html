@@ -1,0 +1,963 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install NanoVNA Field</title>
+<meta name="description" content="Back up a NanoVNA-H and install the NanoVNA Field antenna analyzer firmware over USB, from the browser.">
+<style>
+:root {
+  --paper: #f4f5f0; --surface: #ffffff; --ink: #172328; --sub: #505e62; --line: #cbd1cb;
+  --teal: #006b5c; --ok: #1f6b3a; --warn: #8a5a00; --stop: #a3261d;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  accent-color: var(--teal); caret-color: var(--teal);
+}
+::selection { background: var(--teal); color: #fff; }
+a { color: var(--teal); text-underline-offset: 0.18em; }
+a:hover { color: var(--ink); }
+:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; border-radius: 4px; }
+[hidden] { display: none !important; }
+
+.page { max-width: 1000px; margin: 0 auto; padding: 1.25rem 1.5rem 4rem; }
+.top { display: flex; justify-content: space-between; gap: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line); color: var(--sub); font-size: 0.9375rem; }
+.top strong { color: var(--ink); font-weight: 680; letter-spacing: -0.01em; }
+h1 { font-size: clamp(1.9rem, 1.3rem + 2.4vw, 2.6rem); line-height: 1.1; font-weight: 680; letter-spacing: -0.025em; margin: 2.5rem 0 0.75rem; text-wrap: balance; }
+.lede { max-width: 62ch; margin: 0 0 2.5rem; color: var(--sub); font-size: 1.0625rem; }
+
+.wizard { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 2.5rem; align-items: start; }
+.steps { list-style: none; margin: 0; padding: 1.75rem 0 0; display: grid; gap: 1.1rem; counter-reset: step; }
+.steps li { display: flex; align-items: center; gap: 0.75rem; color: var(--sub); counter-increment: step; }
+.steps li::before {
+  content: counter(step); flex: none; width: 1.875rem; height: 1.875rem; border-radius: 50%;
+  display: grid; place-items: center; border: 1px solid var(--line); background: var(--paper);
+  font-size: 0.875rem; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.steps li.done { color: var(--ink); }
+.steps li.done::before { content: "✓"; border-color: var(--teal); color: var(--teal); }
+.steps li[aria-current] { color: var(--ink); font-weight: 650; }
+.steps li[aria-current]::before { background: var(--teal); border-color: var(--teal); color: #fff; }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 14px 30px -22px rgb(23 35 40 / 0.45); }
+.step { padding: 1.75rem 2rem 0.5rem; min-height: 21rem; }
+.step > :first-child { margin-top: 0; }
+h2 { font-size: 1.5rem; line-height: 1.2; font-weight: 680; letter-spacing: -0.02em; margin: 0 0 0.75rem; text-wrap: balance; }
+h2:focus { outline: none; }
+h3 { font-size: 1rem; font-weight: 650; margin: 1.5rem 0 0.25rem; }
+p, ol, ul { max-width: 64ch; }
+p { margin: 0 0 0.9rem; }
+.quiet { color: var(--sub); }
+.nav #next { margin-left: auto; }
+.nav { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem 2rem 1.25rem; border-top: 1px solid var(--line); margin-top: 1rem; }
+
+button, .filebutton {
+  font: inherit; font-weight: 600; line-height: 1.2; min-height: 2.75rem; padding: 0.6rem 1.15rem;
+  border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  cursor: pointer; display: inline-flex; align-items: center; gap: 0.5rem;
+}
+button:hover, .filebutton:hover { border-color: var(--ink); }
+button:active { transform: translateY(1px); }
+button.primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+button.primary:hover { background: var(--teal); border-color: var(--teal); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+button:disabled:hover { border-color: var(--line); }
+button.primary:disabled:hover { background: var(--ink); border-color: var(--ink); }
+button.link { border: 0; background: none; padding: 0; min-height: 0; color: var(--teal); font-weight: 500; text-decoration: underline; text-underline-offset: 0.18em; }
+button.link:hover { color: var(--ink); }
+.filebutton input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.filebutton:focus-within { outline: 2px solid var(--teal); outline-offset: 2px; }
+svg.icon { width: 1.25em; height: 1.25em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+.msg { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0.9rem 0; }
+.msg svg.icon { margin-top: 0.12em; }
+.msg.ok { color: var(--ok); } .msg.warn { color: var(--warn); } .msg.stop { color: var(--stop); }
+.msg:empty { display: none; }
+
+fieldset.os { border: 0; padding: 0; margin: 1.25rem 0 1rem; }
+fieldset.os legend { padding: 0; margin-bottom: 0.5rem; font-weight: 650; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg label { position: relative; padding: 0.55rem 1rem; cursor: pointer; border-right: 1px solid var(--line); min-height: 2.75rem; display: grid; place-items: center; }
+.seg label:last-child { border-right: 0; }
+.seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.seg label:has(input:checked) { background: var(--ink); color: #fff; }
+.seg label:has(input:focus-visible) { outline: 2px solid var(--teal); outline-offset: -3px; }
+.seg label:hover:not(:has(input:checked)) { background: var(--paper); }
+
+ol.todo { padding-left: 1.4rem; margin: 0 0 1rem; }
+ol.todo > li { margin-bottom: 1rem; padding-left: 0.25rem; }
+ol.todo > li::marker { font-weight: 650; }
+ol.todo button { margin-top: 0.5rem; }
+ol.plain, ul.plain { padding-left: 1.3rem; margin: 0.4rem 0 0.9rem; }
+ol.plain li, ul.plain li { margin-bottom: 0.3rem; }
+details { margin: 0.6rem 0 0; }
+summary { cursor: pointer; color: var(--teal); width: fit-content; }
+summary:hover { color: var(--ink); }
+details > div { padding-top: 0.5rem; }
+#report { margin-top: 1.25rem; color: var(--sub); font-size: 0.9375rem; }
+kbd, .ui { font: inherit; font-weight: 600; white-space: nowrap; }
+
+.code { display: flex; gap: 0.75rem; align-items: flex-start; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem; margin: 0.5rem 0 0.9rem; }
+.code code { font: 0.8125rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; flex: 1; }
+.code button { min-height: 2.25rem; padding: 0.35rem 0.8rem; font-size: 0.875rem; }
+
+dl.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.35rem 1.25rem; margin: 1rem 0; padding: 0.9rem 0; border-block: 1px solid var(--line); }
+dl.facts dt { color: var(--sub); }
+dl.facts dd { margin: 0; font: 0.875rem/1.7 var(--mono); overflow-wrap: anywhere; }
+#shot { margin: 1rem 0; }
+#shot canvas { display: block; width: 100%; max-width: 480px; height: auto; border: 1px solid var(--line); border-radius: 6px; image-rendering: pixelated; }
+#shot figcaption { margin-top: 0.5rem; color: var(--sub); font-size: 0.9375rem; max-width: 62ch; }
+#reportcheck h3 { margin-top: 0.5rem; }
+
+.work { margin: 1.25rem 0; }
+.bar { height: 0.625rem; border-radius: 999px; background: var(--paper); border: 1px solid var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--teal); transform: scaleX(0); transform-origin: left; transition: transform 160ms cubic-bezier(0.2, 0.7, 0.3, 1); }
+.barlabel { display: flex; justify-content: space-between; margin: 0.45rem 0 0; color: var(--sub); font-size: 0.9375rem; font-variant-numeric: tabular-nums; max-width: none; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin: 1rem 0; }
+
+.below { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.75rem 2rem; margin-top: 1.25rem; color: var(--sub); font-size: 0.9375rem; }
+footer { margin-top: 3.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); color: var(--sub); font-size: 0.9375rem; }
+footer p { max-width: 62ch; text-wrap: pretty; }
+
+@media (max-width: 760px) {
+  .page { padding: 1rem 1rem 3rem; }
+  h1 { margin-top: 1.75rem; }
+  .lede { margin-bottom: 1.5rem; }
+  .wizard { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .steps { display: flex; padding: 0; gap: 0.5rem; align-items: center; }
+  .steps li span { display: none; }
+  .steps li[aria-current] span { display: inline; }
+  .step { padding: 1.25rem 1.1rem 0.25rem; min-height: 0; }
+  .nav { padding: 0.9rem 1.1rem 1rem; }
+  .top span { display: none; }
+  .seg { display: grid; grid-template-columns: repeat(4, auto); width: 100%; }
+  .seg label { padding-inline: 0.25rem; }
+  .code { flex-direction: column; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar i { transition: none; }
+  button:active { transform: none; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.2 9.5"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 15.5H3z"/><path d="M12 10v4.5M12 17.2v.1"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+  <symbol id="i-usb" viewBox="0 0 24 24"><path d="M12 3v14M9 6l3-3 3 3M7 10v3l5 2M17 9v3l-5 2"/><circle cx="12" cy="19.5" r="2"/><path d="M5.8 8.8h2.4v1.6H5.8zM17 7.5v1.6"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.8L12 15l4.5-4.2M5 19.5h14"/></symbol>
+</svg>
+
+<div class="page">
+  <header class="top"><strong>NanoVNA Field</strong><span id="offers">Firmware installer</span></header>
+
+  <main>
+    <h1 id="title">Install NanoVNA Field</h1>
+    <p class="lede" id="lede">Antenna analyzer firmware for the original NanoVNA-H. This page saves a backup of your device first, then installs the firmware over USB. It takes about two minutes.</p>
+
+    <noscript><p class="msg stop">This page needs JavaScript to talk to the device.</p></noscript>
+
+    <div class="wizard">
+      <ol class="steps" id="steps" aria-label="Progress">
+        <li><span>Computer</span></li>
+        <li><span>Connect</span></li>
+        <li><span id="label3">Back up</span></li>
+        <li><span id="label4">Install</span></li>
+        <li><span>Done</span></li>
+      </ol>
+
+      <section class="panel" aria-labelledby="title">
+        <!-- 1 -->
+        <div class="step" data-step="0">
+          <h2 tabindex="-1">Check your computer</h2>
+          <p class="msg" id="browser"></p>
+          <p id="newest" hidden>This page installs <strong id="newestv"></strong>, the newest NanoVNA Field. Step 2 reads which version your device has now.</p>
+
+          <fieldset class="os">
+            <legend>This computer runs <span class="quiet" id="detected"></span></legend>
+            <div class="seg">
+              <label><input type="radio" name="os" value="windows">Windows</label>
+              <label><input type="radio" name="os" value="mac">macOS</label>
+              <label><input type="radio" name="os" value="linux">Linux</label>
+              <label><input type="radio" name="os" value="other">Other</label>
+            </div>
+          </fieldset>
+
+          <div data-os="windows">
+            <p>Windows needs a small driver, WinUSB, before a browser may update the device. You install it once with a free tool called Zadig, and this guide shows when.</p>
+            <p><a href="https://zadig.akeo.ie/" target="_blank" rel="noopener">Download Zadig from zadig.akeo.ie</a> now and keep it ready. Do not run it yet.</p>
+          </div>
+          <div data-os="mac">
+            <p>Nothing to install on macOS. Close NanoVNA-Saver or any other program that is using the device.</p>
+          </div>
+          <div data-os="linux">
+            <p>Linux lets only root reach the device by default. Run this once in a terminal, then unplug the NanoVNA and plug it in again:</p>
+            <div class="code"><code id="udev">printf '%s\n' 'SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="df11", TAG+="uaccess"' 'SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5740", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-nanovna.rules &amp;&amp; sudo udevadm control --reload</code><button type="button" id="copy">Copy</button></div>
+          </div>
+          <div data-os="other">
+            <p>ChromeOS and Android have not been tried with this page. It may work in Chrome with nothing to install. If it does not, use a Windows, macOS or Linux computer.</p>
+          </div>
+
+          <h3>Before you continue</h3>
+          <ul class="plain">
+            <li>This is for the original <strong>NanoVNA-H</strong> with the 2.8-inch screen. It does not fit the H4, V2, LiteVNA or NanoVNA-F, and this page refuses a device it does not recognise.</li>
+            <li>The firmware is experimental. Step 3 saves a full backup, and you can restore it on this page.</li>
+            <li>You need a USB cable that carries data, not a charge-only one.</li>
+          </ul>
+        </div>
+
+        <!-- 2 -->
+        <div class="step" data-step="1" hidden>
+          <h2 tabindex="-1">Connect the NanoVNA</h2>
+          <p class="msg" id="lost"></p>
+          <ol class="todo">
+            <li>Plug the NanoVNA into this computer and switch it on.</li>
+            <li>
+              Switch it to update mode.
+              <span id="auto">The browser asks which device to use: pick the NanoVNA and press <span class="ui">Connect</span>.</span>
+              <div id="autobutton"><button type="button" id="find"><svg class="icon" aria-hidden="true"><use href="#i-usb"/></svg>Find the NanoVNA</button></div>
+              <p class="msg" id="found"></p>
+              <details id="manual">
+                <summary>Do it on the device instead</summary>
+                <div>
+                  <ul class="plain">
+                    <li>Original firmware: <span class="ui">CONFIG</span>, <span class="ui">DFU</span>, <span class="ui">RESET AND ENTER DFU</span>.</li>
+                    <li>NanoVNA Field: <span class="ui">Menu</span>, <span class="ui">System</span>, then tap <span class="ui">Update</span> twice.</li>
+                    <li>Newer boards: switch off, hold the lever pressed in, and switch on.</li>
+                  </ul>
+                  <p class="quiet">In update mode the screen goes blank or stops changing. That is normal.</p>
+                </div>
+              </details>
+            </li>
+            <li data-os="windows">
+              Install the WinUSB driver. Only the first time on this computer.
+              <ol class="plain">
+                <li>Start Zadig (<a href="https://zadig.akeo.ie/" target="_blank" rel="noopener">zadig.akeo.ie</a>).</li>
+                <li>Open <span class="ui">Options</span> and tick <span class="ui">List All Devices</span>.</li>
+                <li>Choose <span class="ui">STM32 BOOTLOADER</span> in the long list.</li>
+                <li>Set the driver on the right of the green arrow to <span class="ui">WinUSB</span>.</li>
+                <li>Press <span class="ui">Replace Driver</span> (or <span class="ui">Install Driver</span>) and wait until it reports success.</li>
+              </ol>
+              <span class="quiet">If STM32 BOOTLOADER is not in the list, the device is not in update mode yet.</span>
+            </li>
+            <li>
+              Let this page use it. Pick <span class="ui">STM32 BOOTLOADER</span> in the browser’s list and press <span class="ui">Connect</span>.
+              <div><button type="button" class="primary" id="select"><svg class="icon" aria-hidden="true"><use href="#i-usb"/></svg>Select the device</button></div>
+              <p class="msg" id="selected"></p>
+            </li>
+          </ol>
+        </div>
+
+        <!-- 3 -->
+        <div class="step" data-step="2" hidden>
+          <div data-mode="install">
+            <h2 tabindex="-1">Save a backup</h2>
+            <p>The whole memory of the device is copied into a file on this computer: firmware, settings and calibrations. Nothing on the device changes in this step.</p>
+            <div class="actions"><button type="button" class="primary" id="backup"><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg>Save a backup</button></div>
+          </div>
+          <div data-mode="restore">
+            <h2 tabindex="-1">Choose the backup</h2>
+            <p>Pick a backup file that this page saved from this device. It is 131,072 bytes and its name starts with <span class="ui">nanovna-backup</span>.</p>
+            <div class="actions"><label class="filebutton"><input type="file" id="pickbackup" accept=".bin,application/octet-stream">Choose a backup file</label></div>
+          </div>
+          <div class="work" id="work3" hidden>
+            <div class="bar" id="bar3" role="progressbar" aria-label="Reading the device" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+            <p class="barlabel"><span id="doing3">Reading the device</span><span id="pct3">0 %</span></p>
+          </div>
+          <p class="msg" id="result3"></p>
+          <dl class="facts" id="facts3" hidden></dl>
+          <p class="quiet" id="keep" hidden>Keep this file. It is the only copy of what the device had. You can restore it on this page. <button type="button" class="link" id="again">Save it again</button></p>
+        </div>
+
+        <!-- 4 -->
+        <div class="step" data-step="3" hidden>
+          <div data-mode="install">
+            <h2 tabindex="-1">Install the firmware</h2>
+            <p class="msg" id="source"></p>
+            <dl class="facts" id="facts4" hidden></dl>
+            <p>The measuring firmware is replaced. Your settings are not erased, but NanoVNA Field keeps its own calibrations in the same place, so calibrations saved by the old firmware are lost the first time you calibrate. The backup has them.</p>
+            <div class="actions">
+              <button type="button" class="primary" id="install">Install</button>
+              <label class="filebutton"><input type="file" id="pickimage" accept=".bin,application/octet-stream">Use another file</label>
+            </div>
+          </div>
+          <div data-mode="restore">
+            <h2 tabindex="-1">Restore the backup</h2>
+            <p>Everything on the device is replaced with the contents of the backup: firmware, settings and calibrations.</p>
+            <dl class="facts" id="facts4r" hidden></dl>
+            <div class="actions"><button type="button" class="primary" id="restore">Restore</button></div>
+          </div>
+          <div class="work" id="work4" hidden>
+            <div class="bar" id="bar4" role="progressbar" aria-label="Writing the device" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+            <p class="barlabel"><span id="doing4">Writing</span><span id="pct4">0 %</span></p>
+          </div>
+          <p class="msg" id="result4"></p>
+        </div>
+
+        <!-- 5 -->
+        <div class="step" data-step="4" hidden>
+          <div data-mode="install">
+            <h2 tabindex="-1">NanoVNA Field is installed</h2>
+            <p class="msg ok" id="done"></p>
+            <p>The NanoVNA restarts by itself. If the screen stays blank, switch it off and on.</p>
+            <h3>First use</h3>
+            <ul class="plain">
+              <li>If taps land in the wrong place: <span class="ui">Menu</span>, <span class="ui">System</span>, <span class="ui">Touch</span>.</li>
+              <li>Calibrate once with OPEN, SHORT and 50 Ω LOAD. One pass covers every band. <span class="ui">Skip</span> gives a rough reading marked UNCAL.</li>
+              <li>It then starts where you left off every time you switch it on.</li>
+            </ul>
+          </div>
+          <div data-mode="restore">
+            <h2 tabindex="-1">The backup is restored</h2>
+            <p class="msg ok" id="doner"></p>
+            <p>The NanoVNA restarts by itself with the firmware, settings and calibrations from the backup. If the screen stays blank, switch it off and on.</p>
+          </div>
+          <div id="checkhome">
+            <div id="checkblock">
+              <h3>Check the device</h3>
+              <p>Asks the running NanoVNA over USB which firmware it has, what its display controller reports and what it has drawn. This works even if its screen stays white or blank.</p>
+              <div class="actions"><button type="button" id="check">Check the device</button></div>
+              <p class="msg" id="checked"></p>
+              <dl class="facts" id="facts5" hidden></dl>
+              <figure id="shot" hidden>
+                <canvas id="shotcanvas" width="320" height="240"></canvas>
+                <figcaption>What the NanoVNA has drawn, read back from its display memory. If this shows the instrument but the screen itself stays white, the memory is fine and the panel is not showing it.</figcaption>
+              </figure>
+            </div>
+          </div>
+        </div>
+
+        <div class="nav">
+          <button type="button" id="back">Back</button>
+          <button type="button" class="primary" id="next">Continue</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="below">
+      <span id="link"></span>
+      <button type="button" class="link" id="mode">Restore a backup instead</button>
+    </div>
+
+    <details id="report">
+      <summary>Device report for troubleshooting</summary>
+      <div>
+        <div id="reportcheck"></div>
+        <p>What this page has learned about the device and this computer. Copy it into a message when asking for help. It contains no names or serial numbers.</p>
+        <div class="code"><code id="reporttext"></code><button type="button" id="copyreport">Copy</button></div>
+      </div>
+    </details>
+  </main>
+
+  <footer>
+    <p>The update mode of the NanoVNA lives in read-only memory. If an installation is interrupted, put the device in update mode by hand and run it again; the device cannot be locked out by this page.</p>
+    <p>NanoVNA Field is free software under GPL-3.0, with no warranty. <a href="https://github.com/j0uni/nanovna_field">Source code on GitHub</a>, where the README also describes installing with dfu-util instead.</p>
+  </footer>
+</div>
+
+<script src="dfu.js"></script>
+<script src="firmware.js"></script>
+<script>
+(function () {
+  'use strict';
+  const F = window.FieldDfu;
+  const $ = (id) => document.getElementById(id);
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  const hasUsb = !!navigator.usb && window.isSecureContext;
+  const hasSerial = !!navigator.serial && window.isSecureContext;
+
+  const state = {
+    step: 0, mode: 'install', os: 'other', busy: false,
+    dfu: null, device: null,
+    before: null,        // version text the device reported or its backup contains
+    backup: null,        // { bytes, name, sha }
+    image: null,         // { bytes, version, sha, name }
+    bundled: null,
+    restoreFile: null,   // { bytes, name, sha, version }
+    info: null,          // lines of the device's `info` answer
+    layout: null,        // memory layout the bootloader reports
+    after: null,         // { version, info } read back after installing
+    log: [],             // warnings and errors shown, newest last
+  };
+
+  // ---- small helpers -----------------------------------------------------
+  function say(el, kind, text) {
+    el = typeof el === 'string' ? $(el) : el;
+    el.className = 'msg' + (kind ? ' ' + kind : '');
+    el.textContent = '';
+    if (!text) return;
+    if (kind) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'icon'); svg.setAttribute('aria-hidden', 'true');
+      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      use.setAttribute('href', '#i-' + kind);
+      svg.appendChild(use); el.appendChild(svg);
+    }
+    const span = document.createElement('span');
+    span.textContent = text;
+    el.appendChild(span);
+    el.setAttribute('role', kind === 'stop' ? 'alert' : 'status');
+    if (kind === 'warn' || kind === 'stop') {
+      state.log.push('step ' + (state.step + 1) + ' ' + kind + ': ' + text);
+      if (state.log.length > 8) state.log.shift();
+    }
+    report();
+  }
+
+  function facts(el, rows) {
+    el = $(el);
+    el.textContent = '';
+    for (const [k, v] of rows) {
+      if (v == null) continue;
+      const dt = document.createElement('dt'); dt.textContent = k;
+      const dd = document.createElement('dd'); dd.textContent = v;
+      el.append(dt, dd);
+    }
+    el.hidden = !el.children.length;
+  }
+
+  function progress(n, label, fraction) {
+    const pct = Math.round(fraction * 100);
+    $('work' + n).hidden = false;
+    $('bar' + n).firstElementChild.style.transform = 'scaleX(' + fraction + ')';
+    $('bar' + n).setAttribute('aria-valuenow', pct);
+    $('doing' + n).textContent = label;
+    $('pct' + n).textContent = pct + ' %';
+  }
+
+  const bytesText = (n) => n.toLocaleString('en-US') + ' bytes';
+  const shortSha = (s) => s.slice(0, 16) + '…';
+
+  function explain(e) {
+    if (e instanceof F.DfuError) return e.message;
+    const lost = e && (e.name === 'NetworkError' || e.name === 'NotFoundError' || e.name === 'InvalidStateError');
+    if (lost) return 'The connection to the device was lost. Check the cable, put the device in update mode and connect again.';
+    return (e && e.message) || String(e);
+  }
+
+  function setBusy(on) {
+    state.busy = on;
+    for (const id of ['back', 'next', 'mode', 'backup', 'install', 'restore', 'find', 'select', 'again', 'check'])
+      $(id).disabled = on;
+    for (const id of ['pickimage', 'pickbackup']) $(id).disabled = on;
+    if (!on) render();
+  }
+  window.addEventListener('beforeunload', (e) => { if (state.busy) e.preventDefault(); });
+
+  // ---- wizard ------------------------------------------------------------
+  function ready(step) {
+    if (step === 0) return hasUsb;
+    if (step === 1) return !!state.dfu;
+    if (step === 2) return state.mode === 'install' ? !!state.backup : !!state.restoreFile;
+    return false;
+  }
+
+  function render() {
+    const restoring = state.mode === 'restore';
+    document.querySelectorAll('.step').forEach((s) => { s.hidden = +s.dataset.step !== state.step; });
+    document.querySelectorAll('[data-mode]').forEach((s) => { s.hidden = s.dataset.mode !== state.mode; });
+    document.querySelectorAll('[data-os]').forEach((s) => { s.hidden = s.dataset.os !== state.os; });
+    [...$('steps').children].forEach((li, i) => {
+      li.classList.toggle('done', i < state.step || state.step === 4);
+      if (i === state.step && state.step < 4) li.setAttribute('aria-current', 'step');
+      else li.removeAttribute('aria-current');
+    });
+    $('title').textContent = restoring ? 'Restore a NanoVNA-H backup' : 'Install NanoVNA Field';
+    $('lede').textContent = restoring
+      ? 'Writes a backup made with this page back to the device over USB: firmware, settings and calibrations.'
+      : 'Antenna analyzer firmware for the original NanoVNA-H. This page saves a backup of your device first, then installs the firmware over USB. It takes about two minutes.';
+    $('label3').textContent = restoring ? 'Backup' : 'Back up';
+    $('label4').textContent = restoring ? 'Restore' : 'Install';
+    $('mode').textContent = restoring ? 'Install NanoVNA Field instead' : 'Restore a backup instead';
+    $('mode').hidden = state.step === 4;
+
+    $('back').hidden = state.step === 0 || state.step === 4;
+    $('back').disabled = state.busy;
+    const next = $('next');
+    next.hidden = state.step === 3;
+    next.textContent = state.step === 4 ? 'Start again' : 'Continue';
+    next.disabled = state.busy || (state.step < 4 && !ready(state.step));
+    next.classList.toggle('primary', state.step < 4 && (state.step !== 2 || ready(2)));
+
+    $('link').textContent = state.dfu ? 'Connected to the NanoVNA in update mode.' : '';
+    $('install').disabled = state.busy || !state.image;
+    $('auto').hidden = $('autobutton').hidden = !hasSerial;
+    if (!hasSerial) { $('manual').open = true; $('manual').firstElementChild.textContent = 'How to do it on the device'; }
+    $('check').parentElement.hidden = !hasSerial;
+    // The check lives in the last step; elsewhere it waits in the device report.
+    const home = state.step === 4 ? $('checkhome') : $('reportcheck');
+    if ($('checkblock').parentElement !== home) home.append($('checkblock'));
+    $('reportcheck').hidden = !hasSerial;
+    report();
+  }
+
+  function go(step) {
+    state.step = step;
+    render();
+    const h = document.querySelector('.step:not([hidden]) [data-mode]:not([hidden]) h2, .step:not([hidden]) > h2');
+    if (h) h.focus({ preventScroll: true });
+    if (window.scrollY > $('steps').offsetTop) $('title').scrollIntoView({ block: 'start' });
+  }
+
+  $('next').addEventListener('click', () => {
+    if (state.step === 4) { reset(); go(0); }
+    else if (ready(state.step)) { go(state.step + 1); if (state.step === 3) showImage(); }
+  });
+  $('back').addEventListener('click', () => go(state.step - 1));
+  $('mode').addEventListener('click', () => {
+    state.mode = state.mode === 'install' ? 'restore' : 'install';
+    say('result3', '', ''); say('result4', '', '');
+    $('work3').hidden = $('work4').hidden = true;
+    showBackup();
+    go(Math.min(state.step, 2));
+  });
+
+  function reset() {
+    if (state.dfu) state.dfu.close();
+    Object.assign(state, { dfu: null, device: null, before: null, backup: null, restoreFile: null });
+    for (const id of ['found', 'selected', 'lost', 'result3', 'result4']) say(id, '', '');
+    $('work3').hidden = $('work4').hidden = true;
+    showBackup();
+  }
+
+  // ---- step 1: computer --------------------------------------------------
+  function detectOS() {
+    const p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+    const ua = navigator.userAgent || '';
+    if (/Android|CrOS/i.test(ua) || /Android|Chrome ?OS/i.test(p)) return 'other';
+    if (/Win/i.test(p) || /Windows/i.test(ua)) return 'windows';
+    if (/iPhone|iPad/i.test(p + ua)) return 'other';
+    if (/Mac/i.test(p)) return 'mac';
+    if (/Linux|X11/i.test(p + ua)) return 'linux';
+    return 'other';
+  }
+  const names = { windows: 'Windows', mac: 'macOS', linux: 'Linux', other: 'something else' };
+  state.os = detectOS();
+  $('detected').textContent = state.os === 'other' ? '' : '(detected ' + names[state.os] + ')';
+  document.querySelectorAll('input[name=os]').forEach((r) => {
+    r.checked = r.value === state.os;
+    r.addEventListener('change', () => { state.os = r.value; render(); });
+  });
+
+  if (hasUsb) say('browser', 'ok', hasSerial
+    ? 'This browser can update the device.'
+    : 'This browser can update the device. You will switch the NanoVNA to update mode from its own menu.');
+  else if (navigator.usb) say('browser', 'stop', 'Browsers allow USB access only on secure pages. Open this page over https, or from localhost.');
+  else say('browser', 'stop', 'This browser cannot talk to USB devices. Open this page in Chrome, Edge or another Chromium browser on a computer.');
+
+  $('copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('udev').textContent); $('copy').textContent = 'Copied'; }
+    catch (e) { $('copy').textContent = 'Select and copy'; }
+    setTimeout(() => { $('copy').textContent = 'Copy'; }, 2000);
+  });
+
+  // ---- step 2: connect ---------------------------------------------------
+  // ---- troubleshooting report ------------------------------------------
+  function report() {
+    const el = $('reporttext');
+    if (!el) return;
+    const ua = navigator.userAgentData;
+    const browser = ua && ua.brands ? ua.brands.filter((b) => !/Not.?A.?Brand/i.test(b.brand))
+      .map((b) => b.brand + ' ' + b.version).join(', ') : navigator.userAgent;
+    const lines = [
+      'NanoVNA Field installer, bundled ' + (state.bundled ? state.bundled.version : 'none'),
+      'Computer: ' + state.os + (ua && ua.platform ? ' (' + ua.platform + ')' : '') + ', ' + browser,
+      'WebUSB: ' + (hasUsb ? 'yes' : 'no') + ', Web Serial: ' + (hasSerial ? 'yes' : 'no'),
+      'Mode: ' + state.mode + ', step ' + (state.step + 1),
+      'Device firmware: ' + (state.before || 'unknown'),
+    ];
+    if (state.info) lines.push('Device info:', ...state.info.map((l) => '  ' + l));
+    if (state.layout) lines.push('Bootloader memory: ' + state.layout.replace(/^@/, '').trim());
+    const b = state.backup;
+    if (b) lines.push('Backup: ' + b.name + ', ' + b.bytes.length + ' bytes, firmware ' + (b.version || 'not recognised') + ', sha256 ' + b.sha.slice(0, 16));
+    const im = state.image;
+    if (im) lines.push('Image: ' + (im.version || im.name) + ', ' + im.bytes.length + ' bytes, sha256 ' + im.sha.slice(0, 16) + (im === state.bundled ? ' (bundled)' : ' (own file)'));
+    if (state.after) {
+      lines.push('Device check, firmware: ' + (state.after.version || 'no answer'));
+      if (state.after.info) lines.push(...state.after.info.map((l) => '  ' + l));
+      lines.push('  Screen read back: ' + (state.after.shot || 'not received'));
+    }
+    if (state.log.length) lines.push('Messages:', ...state.log.map((l) => '  ' + l));
+    el.textContent = lines.join('\n');
+  }
+
+  $('copyreport').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('reporttext').textContent); $('copyreport').textContent = 'Copied'; }
+    catch (e) { $('copyreport').textContent = 'Select and copy'; }
+    setTimeout(() => { $('copyreport').textContent = 'Copy'; }, 2000);
+  });
+
+  // Text lines of a shell answer, without the echoed command and prompts.
+  function answer(reply, cmd) {
+    return reply.split(/\r?\n/).map((l) => l.trim())
+      .filter((l) => l && l !== cmd && !l.startsWith('ch>') && /^[\x20-\x7e]{1,80}$/.test(l));
+  }
+
+  // The `capture` answer: the echoed command, then 320 x 240 RGB565 pixels, high byte first.
+  async function readCapture(writer, reader) {
+    const SIZE = 320 * 240 * 2, echo = new TextEncoder().encode('capture\r\n');
+    await writer.write(new TextEncoder().encode('capture\r'));
+    let buf = new Uint8Array(0), start = -1;
+    const end = Date.now() + 15000;
+    while (Date.now() < end) {
+      const r = await Promise.race([reader.read(), sleep(end - Date.now()).then(() => null)]);
+      if (!r || r.done) break;
+      const more = new Uint8Array(buf.length + r.value.length);
+      more.set(buf); more.set(r.value, buf.length); buf = more;
+      if (start < 0) {
+        for (let i = 0; i + echo.length <= buf.length && start < 0; i++)
+          if (echo.every((c, k) => buf[i + k] === c)) start = i + echo.length;
+      }
+      if (start >= 0 && buf.length >= start + SIZE) break;
+    }
+    await readFor(reader, 500);         // the prompt after the pixels
+    return start >= 0 && buf.length >= start + SIZE ? buf.subarray(start, start + SIZE) : null;
+  }
+
+  function drawCapture(px) {
+    const ctx = $('shotcanvas').getContext('2d'), img = ctx.createImageData(320, 240);
+    const seen = new Set();
+    for (let i = 0, o = 0; i < px.length; i += 2, o += 4) {
+      const v = px[i] << 8 | px[i + 1];
+      seen.add(v);
+      img.data[o] = (v >> 11) << 3; img.data[o + 1] = ((v >> 5) & 63) << 2; img.data[o + 2] = (v & 31) << 3; img.data[o + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    return seen.size;
+  }
+
+  async function readFor(reader, ms) {
+    const dec = new TextDecoder();
+    const end = Date.now() + ms;
+    let text = '';
+    while (Date.now() < end) {
+      const r = await Promise.race([reader.read(), sleep(end - Date.now()).then(() => null)]);
+      if (!r || r.done) break;
+      text += dec.decode(r.value, { stream: true });
+      if (/\n[^\n]*ch> $/.test(text)) break;
+    }
+    return text;
+  }
+
+  $('find').addEventListener('click', async () => {
+    let port;
+    try {
+      port = await navigator.serial.requestPort({ filters: [F.SERIAL_FILTER] });
+    } catch (e) {
+      say('found', 'warn', 'No device was chosen. If the list was empty, check the cable and that the NanoVNA is on, or use the device menu below.');
+      $('manual').open = true;
+      return;
+    }
+    setBusy(true);
+    // Entering update mode makes the device drop off USB. If it stays, the
+    // firmware did not obey and the user has to use the device menu.
+    let left = false;
+    const gone = new Promise((done) => {
+      const seen = (e) => { if (e.target === port || e.port === port) { left = true; done(); } };
+      navigator.serial.addEventListener('disconnect', seen);
+      if (port.addEventListener) port.addEventListener('disconnect', seen);
+    });
+    try {
+      await port.open({ baudRate: 115200 });
+      const writer = port.writable.getWriter(), reader = port.readable.getReader();
+      const enc = new TextEncoder();
+      try {
+        await writer.write(enc.encode('\r'));
+        await readFor(reader, 300);
+        await writer.write(enc.encode('version\r'));
+        const reply = await readFor(reader, 1200);
+        state.before = answer(reply, 'version').find((l) => l.length <= 40) || null;
+        if (state.before) {
+          await writer.write(enc.encode('info\r'));
+          const info = answer(await readFor(reader, 1200), 'info');
+          state.info = info.length ? info : null;
+        }
+        await writer.write(enc.encode('reset dfu\r'));
+        await Promise.race([gone, sleep(3000)]);
+      } finally {
+        try { await reader.cancel(); } catch (e) { /* device already gone */ }
+        try { reader.releaseLock(); writer.releaseLock(); } catch (e) { /* same */ }
+        try { await port.close(); } catch (e) { /* same */ }
+      }
+      if (left) {
+        say('found', 'ok', (state.before ? 'Found a NanoVNA with ' + state.before + '. ' + compare() + ' ' : 'Found it. ') +
+          'It is now in update mode: the screen is blank or frozen.');
+      } else {
+        say('found', 'warn', (state.before ? 'Found a NanoVNA with ' + state.before + ', but it' : 'This firmware') +
+          ' did not switch to update mode from here. Do it in the menu on the NanoVNA: CONFIG, then DFU, then RESET AND ENTER DFU. When its screen goes blank, continue with the next step.');
+        $('manual').open = true;
+      }
+      say('lost', '', '');
+    } catch (e) {
+      say('found', 'warn', 'The NanoVNA did not answer (' + explain(e) + '). Close other programs that use it, or use the device menu below.');
+      $('manual').open = true;
+    }
+    setBusy(false);
+    $('select').focus();
+  });
+
+  $('select').addEventListener('click', async () => {
+    let device;
+    try {
+      device = await navigator.usb.requestDevice({ filters: [F.USB_FILTER] });
+    } catch (e) {
+      say('selected', 'warn', 'No device was chosen. If the list was empty, the NanoVNA is not in update mode' +
+        (state.os === 'windows' ? ', or the WinUSB driver in the step above is missing.' : '.'));
+      return;
+    }
+    setBusy(true);
+    const dfu = new F.Dfu(device);
+    try {
+      await dfu.open();
+      state.dfu = dfu; state.device = device;
+      state.layout = dfu.memory();
+      say('selected', '', ''); say('lost', '', '');
+      setBusy(false);
+      go(2);
+      return;
+    } catch (e) {
+      await dfu.close();
+      const hint = e instanceof F.DfuError ? '' : {
+        windows: ' Windows did not let the browser open it. Install the WinUSB driver with Zadig as described above, then try again.',
+        linux: ' Linux did not let the browser open it. Add the rule from step 1, replug the device and try again.',
+        mac: ' Close any other program that is using the device, then try again.',
+        other: '',
+      }[state.os];
+      say('selected', 'stop', explain(e) + hint);
+    }
+    setBusy(false);
+  });
+
+  if (navigator.usb) navigator.usb.addEventListener('disconnect', (e) => {
+    if (e.device !== state.device || state.step === 4) return;
+    state.dfu = null; state.device = null;
+    if (state.busy) return;                    // the running job reports its own failure
+    say('lost', 'warn', 'The NanoVNA was unplugged or left update mode. Connect it again.');
+    go(1);
+  });
+
+  // ---- step 3: backup ----------------------------------------------------
+  function download(bytes, name) {
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+
+  function showBackup() {
+    const b = state.mode === 'install' ? state.backup : state.restoreFile;
+    facts('facts3', b ? [['File', b.name], ['Firmware in it', b.version || 'not recognised'],
+      ['Size', bytesText(b.bytes.length)], ['SHA-256', shortSha(b.sha)]] : []);
+    $('keep').hidden = !(b && state.mode === 'install');
+    $('backup').classList.toggle('primary', !state.backup);
+  }
+
+  $('backup').addEventListener('click', async () => {
+    setBusy(true);
+    say('result3', '', '');
+    try {
+      const bytes = await F.backup(state.dfu, (n, of) => progress(3, 'Reading the device', n / of));
+      const t = new Date(), two = (n) => String(n).padStart(2, '0');
+      const name = 'nanovna-backup-' + t.getFullYear() + two(t.getMonth() + 1) + two(t.getDate()) +
+        '-' + two(t.getHours()) + two(t.getMinutes()) + '.bin';
+      const version = F.imageVersion(bytes) || state.before;
+      state.backup = { bytes, name, sha: await F.sha256(bytes), version };
+      state.before = version;
+      download(bytes, name);
+      say('result3', 'ok', 'Backup saved to your downloads folder.');
+      $('work3').hidden = true;
+      showBackup();
+    } catch (e) {
+      say('result3', 'stop', explain(e));
+    }
+    setBusy(false);
+    if (state.backup) $('next').focus();
+  });
+  $('again').addEventListener('click', () => download(state.backup.bytes, state.backup.name));
+
+  $('pickbackup').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    e.target.value = '';
+    state.restoreFile = null;
+    if (bytes.length !== F.FLASH_SIZE) say('result3', 'stop', 'A backup is exactly 131,072 bytes. This file has ' + bytesText(bytes.length) + '.');
+    else if (F.checkImage(bytes.subarray(0, F.APP_SIZE))) say('result3', 'stop', 'This file does not start with NanoVNA-H firmware, so it is not a backup of this device.');
+    else {
+      state.restoreFile = { bytes, name: file.name, sha: await F.sha256(bytes), version: F.imageVersion(bytes) };
+      say('result3', 'ok', 'This looks like a NanoVNA-H backup.');
+    }
+    showBackup();
+    render();
+  });
+
+  // ---- step 4: install or restore ---------------------------------------
+  async function loadBundled() {
+    const fw = window.FieldFirmware;
+    try {
+      const bytes = Uint8Array.from(atob(fw.data), (c) => c.charCodeAt(0));
+      const sha = await F.sha256(bytes);
+      if (sha !== fw.sha256 || F.checkImage(bytes)) throw new Error('damaged');
+      state.bundled = { bytes, sha, version: fw.version || F.imageVersion(bytes) || 'NanoVNA Field', name: 'firmware.js' };
+    } catch (e) {
+      state.bundled = null;
+    }
+    if (!state.image) state.image = state.bundled;
+    if (state.bundled) {
+      $('offers').textContent = 'Installs ' + state.bundled.version;
+      $('newestv').textContent = state.bundled.version;
+      $('newest').hidden = false;
+    }
+    if (state.step === 3) showImage();
+    render();
+  }
+
+  // What the device has against what this page installs.
+  function compare() {
+    const im = state.image;
+    if (!im || !state.before) return '';
+    return state.before === im.version
+      ? 'The device already has ' + im.version + '. Installing it again is harmless.'
+      : 'Update from ' + state.before + ' to ' + im.version + '.';
+  }
+
+  function showImage() {
+    if (state.mode === 'restore') {
+      const b = state.restoreFile;
+      facts('facts4r', b ? [['File', b.name], ['Firmware in it', b.version || 'not recognised'], ['SHA-256', shortSha(b.sha)]] : []);
+      return;
+    }
+    const im = state.image;
+    if (!im) say('source', 'warn', 'No firmware is bundled with this copy of the page. Choose a NanoVNA Field .bin file.');
+    else if (im === state.bundled) say('source', state.before === im.version ? 'warn' : 'ok',
+      compare() || 'Ready to install ' + im.version + '.');
+    else say('source', 'warn', 'Using your own file, ' + im.name + '. Only install a file you trust.');
+    facts('facts4', im ? [['Installing', im.version || 'unknown version'], ['On the device now', state.before || 'unknown'],
+      ['Size', bytesText(im.bytes.length)], ['SHA-256', shortSha(im.sha)]] : []);
+    $('pickimage').parentElement.lastChild.textContent = im && im !== state.bundled && state.bundled ? 'Choose a file' : 'Use another file';
+  }
+
+  $('pickimage').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    e.target.value = '';
+    const problem = F.checkImage(bytes);
+    if (problem) { say('result4', 'stop', problem); return; }
+    say('result4', '', '');
+    state.image = { bytes, sha: await F.sha256(bytes), version: F.imageVersion(bytes), name: file.name };
+    showImage();
+    render();
+  });
+
+  async function write(job, label, doneId, doneText) {
+    setBusy(true);
+    say('result4', 'warn', 'Do not unplug the NanoVNA.');
+    try {
+      await job((phase, n, of) => phase === 'write'
+        ? progress(4, label, 0.6 * n / of)
+        : progress(4, 'Checking what was written', 0.6 + 0.4 * n / of));
+      const dfu = state.dfu;
+      state.device = null; state.dfu = null;       // leaving is not a lost connection
+      await dfu.leave();
+      await dfu.close();
+      say('result4', '', '');
+      say(doneId, 'ok', doneText);
+      setBusy(false);
+      go(4);
+      return;
+    } catch (e) {
+      say('result4', 'stop', explain(e));
+    }
+    setBusy(false);
+    if (!state.dfu) { say('lost', 'warn', 'The connection was lost while writing. Put the NanoVNA in update mode and connect again; nothing is lost.'); go(1); }
+  }
+
+  $('install').addEventListener('click', () => {
+    const im = state.image;
+    write((p) => F.install(state.dfu, im.bytes, p), 'Writing the firmware', 'done',
+      (im.version || 'The firmware') + ' was written and read back identical.');
+  });
+  $('restore').addEventListener('click', () => {
+    const b = state.restoreFile;
+    write((p) => F.restore(state.dfu, b.bytes, p), 'Writing the backup', 'doner',
+      'The backup was written and read back identical.');
+  });
+
+  // ---- step 5: ask the restarted device over USB serial -----------------
+  $('check').addEventListener('click', async () => {
+    setBusy(true);
+    state.after = null;
+    say('checked', '', '');
+    facts('facts5', []);
+    $('shot').hidden = true;
+    let port;
+    try {
+      const known = (await navigator.serial.getPorts()).filter((p) => {
+        const i = p.getInfo();
+        return i.usbVendorId === F.SERIAL_FILTER.usbVendorId && i.usbProductId === F.SERIAL_FILTER.usbProductId;
+      });
+      port = known[0] || await navigator.serial.requestPort({ filters: [F.SERIAL_FILTER] });
+    } catch (e) {
+      say('checked', 'warn', 'No device was chosen. If the list was empty, the NanoVNA is not running its firmware: switch it off and on, wait a few seconds and try again.');
+      setBusy(false);
+      return;
+    }
+    try {
+      await port.open({ baudRate: 115200 });
+      const writer = port.writable.getWriter(), reader = port.readable.getReader();
+      const enc = new TextEncoder();
+      try {
+        await writer.write(enc.encode('\r'));
+        await readFor(reader, 300);
+        await writer.write(enc.encode('version\r'));
+        const version = answer(await readFor(reader, 1200), 'version')[0] || null;
+        await writer.write(enc.encode('info\r'));
+        const info = answer(await readFor(reader, 1500), 'info');
+        state.after = { version, info: info.length ? info : null, shot: null };
+        if (version) {
+          const px = await readCapture(writer, reader);
+          if (px) {
+            const colours = drawCapture(px);
+            state.after.shot = colours > 1 ? colours + ' colours' : 'one flat colour';
+            $('shot').hidden = false;
+          }
+        }
+      } finally {
+        try { await reader.cancel(); } catch (e) { /* gone */ }
+        try { reader.releaseLock(); writer.releaseLock(); } catch (e) { /* same */ }
+        try { await port.close(); } catch (e) { /* same */ }
+      }
+      const a = state.after;
+      const display = a.info && a.info.find((l) => l.startsWith('Display:'));
+      if (a.version) {
+        say('checked', 'ok', 'The NanoVNA answers: its firmware is running.');
+        const pick = (p) => { const l = a.info && a.info.find((x) => x.startsWith(p)); return l ? l.slice(p.length).trim() : null; };
+        facts('facts5', [['Firmware', a.version], ['Display', display ? display.slice(8).trim() : 'not reported by this firmware'],
+          ['At boot', pick('Display state at boot:')], ['Now', pick('Display state now:')],
+          ['Memory test', pick('Display memory test:')], ['Started by', pick('Started by:')],
+          ['Running for', pick('Uptime:')], ['Screen', pick('Screen:')]]);
+      } else {
+        say('checked', 'warn', 'The NanoVNA did not answer. Switch it off and on, wait a few seconds and try again.');
+      }
+    } catch (e) {
+      say('checked', 'warn', 'The NanoVNA did not answer (' + explain(e) + '). Close other programs that use it and try again.');
+    }
+    report();
+    setBusy(false);
+  });
+
+  render();
+  report();
+  loadBundled();
+})();
+</script>
+</body>
+</html>
