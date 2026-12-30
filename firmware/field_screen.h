@@ -13,7 +13,7 @@ typedef struct {
 } field_cal_effect_t;
 
 // One flash page per band: the three raw standards as Q14 fixed point.
-// count is the number of standards present (3 = a complete calibration).
+// count is always 3. Versions before H13 also stored unfinished runs with less.
 typedef struct {
   uint32_t magic, start_hz, step_hz;
   uint16_t count, bw;
@@ -21,6 +21,12 @@ typedef struct {
   uint32_t checksum;
 } field_record_t;
 enum { FIELD_RECORD_MAGIC = 0x46434131 };
+
+// OPEN and SHORT of an unfinished run, on the same page after the record.
+typedef struct {
+  int16_t data[2][FIELD_POINTS][2];
+  uint32_t checksum[2];                // includes the grid and bandwidth
+} field_pending_t;
 
 // Stored in the reserved bytes of the board configuration record.
 typedef struct {
@@ -84,8 +90,8 @@ uint32_t field_now(void);              // milliseconds, free running
 bool field_select_grid(const field_band_t *preset, int slot);
 bool field_slot_ok(const field_band_t *preset, int slot);
 bool field_center_terms(float terms[3][2]);
-// Measure one standard (0 OPEN, 1 SHORT, 2 LOAD) on a band grid and add it
-// to the band record in flash. After LOAD the record is a complete calibration.
+// Measure one standard (0 OPEN, 1 SHORT, 2 LOAD) on a band grid. The band's
+// saved calibration stays in use until LOAD replaces it with the new one.
 bool field_capture_band(const field_band_t *preset, int slot, unsigned step);
 void field_cancel_cal(void);
 bool field_grid_ok(const field_band_t *preset);

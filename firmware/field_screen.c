@@ -14,7 +14,8 @@ enum page { TUNE, BAND, RX, METER, RLOSS,     // live views of the same band swe
             MENU, BANDS, BANDSEL, SYSTEM, STANDARDS, CONNECT, SAMPLING, EFFECT,
             PROFILES, LENGTH, SETUP, ACQUIRE, RESULT, REJECT, REMOTE,
             SCAN, SCANNED,                    // sweep every band, then the ranked list
-            CABLE };                          // distance to the end or a fault
+            CABLE,                            // distance to the end or a fault
+            CONFIRM };                        // asked before every calibration
 enum { KEY_Y = 196, KEY_H = 40, BODY_Y = 27, BODY_H = 168 };
 enum { SHOW_DATA, SHOW_CAL, SHOW_FAIL, SHOW_WAIT };
 
@@ -861,7 +862,7 @@ static int buttons(void)
   case LENGTH: return 12;
   case SCANNED: return scan_rows()+3;
   case ACQUIRE: case CONNECT: case SAMPLING: case REJECT: case REMOTE: case SCAN: return 1;
-  case STANDARDS: case EFFECT: case SETUP: case RESULT: return 2;
+  case STANDARDS: case EFFECT: case SETUP: case RESULT: case CONFIRM: return 2;
   default: return usable() ? 4 : 3;
   }
 }
@@ -953,6 +954,7 @@ static void controls(void)
       key(i,4+i%3*105,34+i/3*51,102,47,i==9 && !s->request.length_cm ? "Back" : digits[i],i==11);
     break;
   case STANDARDS: bar2("Cancel",s->step==2?"Capture, save":"Capture"); break;
+  case CONFIRM: bar2("Yes","Cancel"); break;
   case CONNECT: bar1("Done"); break;
   case SAMPLING: bar1("Skip"); break;
   case EFFECT: bar2("Retry","Done"); break;
@@ -993,9 +995,16 @@ static void render(void)
     say(90,s->cable?"Fit it where the cable will be":"Fit it at the antenna end",C_TEXT);
     say(114,s->cable?"connected.":"of the feed cable.",C_TEXT);
     if (s->failed) say(150,"That did not work. Start again.",C_CORAL);
-    else if (!s->step && !s->cable) say(150,"Replaces every band's calibration.",C_MUTED);
+    else say(150,s->step<2?"Cancel keeps the old calibration.":"This replaces the old calibration.",C_MUTED);
     break;
   }
+  case CONFIRM:
+    title(s->cable?"Calibrate cable test":"Calibrate all bands",0);
+    say(44,"Are you sure you want to calibrate?",C_AMBER);
+    say(84,"You need OPEN, SHORT and LOAD.",C_TEXT);
+    say(118,"The old calibration stays until",C_MUTED);
+    say(142,"all three are measured.",C_MUTED);
+    break;
   case CONNECT:
     title("Calibrate","all bands");
     gfx_text(12,36,"Saved",F_L,C_LIME,C_BG);
@@ -1394,7 +1403,7 @@ static void start_cal(void)
 {
   s->step=0;
   s->failed=false;
-  show(STANDARDS);
+  show(CONFIRM);
 }
 
 static void live_action(int id)
@@ -1534,6 +1543,12 @@ static void activate(int id)
       controls();
     } else show(MENU);
     break;
+  case CONFIRM:
+    // Cancel is on the right, where Calibrate was: a double tap is harmless.
+    if (!id) show(STANDARDS);
+    else if (s->cable) start_cable();
+    else golive();
+    break;
   case STANDARDS:
     if (s->cable) {
       s->failed=id && !field_capture_band(&field_cable_grid,FIELD_CABLE_SLOT,s->step);
@@ -1543,7 +1558,7 @@ static void activate(int id)
       return;
     }
     if (!id) {
-      // Give back the saved calibration that the first capture replaced.
+      // Nothing is replaced before LOAD: go back to the saved calibration.
       if (s->step || s->failed) s->cal=field_select_grid(preset(),s->band);
       golive();
       return;
@@ -1558,8 +1573,7 @@ static void activate(int id)
       s->failed=!field_capture_band(band_at(b),b,s->step);
     }
     if (s->failed) {
-      field_cancel_cal();
-      s->cal=false;
+      s->cal=field_select_grid(preset(),s->band);
       s->step=0;
     } else ++s->step;
     if (s->step<3) { show(STANDARDS); return; }
@@ -1680,8 +1694,8 @@ void field_describe(char *t, int n)
   static const char *const names[] = {"Tune", "Band", "R,X", "Meter", "Return loss",
     "Menu", "Bands", "Band select", "System", "Standards", "Connect", "Sampling",
     "Calibration result", "Wire profiles", "Wire length", "Wire setup", "Wire trial",
-    "Wire result", "Wire rejected", "USB control", "Band scan", "Scan list", "Cable test"};
-  _Static_assert(sizeof names / sizeof names[0] == CABLE+1, "one name per page");
+    "Wire result", "Wire rejected", "USB control", "Band scan", "Scan list", "Cable test", "Confirm calibration"};
+  _Static_assert(sizeof names / sizeof names[0] == CONFIRM+1, "one name per page");
   if (!s) { plot_printf(t, n, "not started"); return; }
   plot_printf(t, n, "%s, %s, %s", s->page < sizeof names / sizeof names[0] ? names[s->page] : "?",
               preset()->label, s->cal ? "calibrated" : s->raw ? "uncalibrated by choice" : "not calibrated");

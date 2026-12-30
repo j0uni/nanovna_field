@@ -48,16 +48,18 @@ void field_cancel_cal(void) { standard_count=0; exact=false; }
 static int stage[FIELD_SLOTS];
 bool field_capture_band(const field_band_t *b, int i, unsigned step) {
   assert(b==right(i) && step<3);
-  if (i==FIELD_UHF) uhf_cal=prefs.uhf;
   grid_band=b;
   if (!step) stage[i]=0;
-  slot[i]=false;
   exact=false;
   grid=i;
   if (stage[i]!=(int)step) return false;
-  if (bad_standard || (save_fails && step==2)) return false;
+  if (bad_standard) return false;
+  if (step==2 && save_fails) return slot[i]=false;
   ++standard_count;
-  slot[i]=++stage[i]==3;
+  if (++stage[i]==3) {             // only a complete run replaces the old one
+    slot[i]=true;
+    if (i==FIELD_UHF) uhf_cal=prefs.uhf;
+  }
   return true;
 }
 void field_touch_setup(void) { ++touch_setups; }
@@ -130,6 +132,7 @@ static void antenna(int dip) {
     samples[i][1]=100*x/d;
   }
 }
+static void yes(void) { has("Are you sure you want to calibrate?"); field_touch(50,216); }
 static void calibrate(void) {
   has("OPEN");
   next();next();
@@ -178,7 +181,12 @@ static void first_use(void) {
   field_open();
   assert(workspace.raw && field_running());
   key4(0); menu(2);               // Menu, Calibrate
-  has("Replaces every band");
+  has("Yes|"); has("Cancel|");
+  snapshot("cal-confirm");
+  next();                          // Cancel
+  assert(workspace.page==0 && field_running());
+  key4(0); menu(2); yes();
+  has("Cancel keeps the old calibration");
   has("1 / 3");
   has("OPEN");
   snapshot("cal-open");
@@ -376,15 +384,31 @@ static void navigation(void) {
   assert(field_active && workspace.band==5 && workspace.cal && exact && field_running());
   three();
 
-  key4(0); menu(2);               // recalibrate, then change your mind
+  key4(0); menu(2); yes();        // recalibrate, then change your mind
   next();
   assert(!exact);
-  back();                          // the first capture already replaced the slots
-  assert(!workspace.cal && !field_running());
-  has("Not calibrated");
-
-  save_fails=true;                 // a slot that does not read back is a failed run
+  has("Cancel keeps the old calibration");
   next();
+  has("LOAD"); has("This replaces the old calibration");
+  back();                          // even after SHORT the old one is intact
+  assert(workspace.cal && exact && grid==5 && field_running());
+  for (int i=0;i<FIELD_BAND_COUNT;++i) assert(slot[i]);
+  key4(0); menu(2); yes(); next();
+  field_lever(2);                  // long push
+  assert(workspace.cal && exact && field_running());
+  key4(0); menu(2); yes(); next();
+  field_close(); field_open();     // USB command
+  assert(workspace.cal && exact && field_running());
+  key4(0); menu(2); yes(); next();
+  bad_standard=true; next(); bad_standard=false;
+  has("That did not work"); has("1 / 3");
+  assert(workspace.cal && exact);
+  back();
+  assert(workspace.cal && exact && field_running());
+
+  for (int i=0;i<FIELD_BAND_COUNT;++i) slot[i]=false;
+  key4(0); menu(2); yes();
+  save_fails=true;                 // a slot that does not read back is a failed run
   calibrate();
   has("That did not work");
   has("1 / 3");
@@ -540,9 +564,10 @@ static void cables(void) {
   has("UNCAL"); has("Measuring"); has("VF 0.66");
   coax(1234,0.9,0,0); frame();
   has("1234"); has("rough reading"); hasnt("Open");
-  field_touch(260,216);                    // Calibrate: only the cable grid
-  has("Calibrate cable test"); has("OPEN"); hasnt("every band");
-  snapshot("cable-cal");
+  field_touch(260,216); field_touch(260,216);   // a double tap cancels
+  assert(workspace.page==22 && grid==FIELD_CABLE_SLOT);
+  field_touch(260,216); yes();             // Calibrate: only the cable grid
+  has("Calibrate cable test"); has("OPEN");   snapshot("cable-cal");
   bad_standard=true; next(); has("That did not work"); bad_standard=false;
   calibrate();
   assert(workspace.page==22 && slot[FIELD_CABLE_SLOT] && workspace.cal);
@@ -574,7 +599,7 @@ static void cables(void) {
   assert(workspace.page==0 && grid==band && workspace.cal && !workspace.valid && field_running());
   key4(0); menu(4); field_lever(2);        // so does a long push
   assert(workspace.page==0 && grid==band);
-  key4(0); menu(4); field_touch(260,216); field_touch(50,216);
+  key4(0); menu(4); field_touch(260,216); yes(); back();
   assert(workspace.page==22 && grid==FIELD_CABLE_SLOT && workspace.cal);
   field_close(); field_open();             // and a USB command
   assert(workspace.page==0 && grid==band && workspace.cal && !workspace.cable);
@@ -595,7 +620,7 @@ static void ranges(void) {
   snapshot("system-uhf");
   tile6(5); menu(6);
   has("UHF"); has("Not calibrated");
-  next(); calibrate(); next(); next();
+  next(); yes(); calibrate(); next(); next();
   assert(workspace.cal);
   antenna(36); frame();
   assert(workspace.valid && workspace.best==36 && field_fine()==31);
@@ -624,7 +649,7 @@ static void ranges(void) {
 
 // A second calibration is compared with the one it replaces.
 static void comparison(void) {
-  key4(0); menu(2);
+  key4(0); menu(2); yes();
   calibrate();
   next();                          // antenna connected
   memset(samples,0,sizeof samples);
@@ -683,7 +708,7 @@ int main(void) {
     field_touch(30,12);
     bandtile(i);
     if (!workspace.cal) {
-      next();
+      next(); yes();
       calibrate();
       next(); next();
     }

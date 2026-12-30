@@ -79,7 +79,7 @@ Bands are picked in two steps so the keys stay large: a group, then the band. A 
 
 On 400–480 MHz every sweep is followed by a second one, ±5 MHz around the lowest SWR in 100 kHz steps. Tune then gives the best frequency from the close sweep, while the chart keeps the whole range. The error terms are interpolated between the 1 MHz calibration points; that works when the calibration point is at most about 10 m of cable away from the device, and gets worse with a longer cable.
 
-The ranges share one calibration page. After changing the range, calibrate again; until you do, going back to the earlier range finds its calibration intact.
+The ranges share one calibration page. After changing the range, calibrate again; until the new one is complete, going back to the earlier range finds its calibration intact.
 
 | Range in System | Close sweep result |
 |---|---|
@@ -108,7 +108,11 @@ The ranges share one calibration page. After changing the range, calibrate again
 |---|---|---|
 | ![Calibration due](previews/firmware/cal-due.png) | ![OPEN](previews/firmware/cal-open.png) | ![Saved](previews/firmware/cal-saved.png) |
 
-Fit OPEN, SHORT and 50 Ω LOAD at the antenna end of the feed cable and tap **Capture** for each. Each standard is swept on all fourteen bands before you change it. Results are saved per band and read back before they are trusted. The first capture replaces the calibration of every band. The cable test has its own calibration.
+Fit OPEN, SHORT and 50 Ω LOAD at the antenna end of the feed cable and tap **Capture** for each. Each standard is swept on all fourteen bands before you change it. Results are saved per band and read back before they are trusted. The cable test has its own calibration.
+
+**Calibrate** asks for confirmation first. The old calibration stays in use until the LOAD capture: Cancel after OPEN or SHORT, or switching the device off between captures, keeps it. LOAD then replaces the bands one after another, so leave the device on until it says Saved.
+
+![Confirm calibration](previews/firmware/cal-confirm.png)
 
 **Skip** measures without calibration. The status reads `UNCAL` and the reading is only a rough guide.
 
@@ -263,7 +267,7 @@ Fonts and icons are generated tables that are checked in. Regenerating them need
 |---|---|
 | Flash (H11) | 95,452 / 98,304 bytes |
 | SRAM (H11) | 200 bytes left in the heap region; instrument state 1,820 bytes |
-| Cable test and 70 cm ranges (after H11, 30 December 2026) | In the source, not in the browser installer's image. Host tests and sanitizers pass; not yet run on a device. Flash 93,916 bytes, 180 bytes left in the heap region, state 1,844 bytes. In a simulation, lengths are within 1 cm without loss and read about 0.5 % long with RG-58 loss, at the exact VF |
+| Cable test and 70 cm ranges (after H11, 30 December 2026) | In the source, not in the browser installer's image. Host tests and sanitizers pass. An earlier build (H12) boots and measures on one NanoVNA-H; the cable test, the ranges and the safer calibration have not been checked on a device. Flash 94,740 bytes, 180 bytes left in the heap region, state 1,844 bytes. In a simulation, lengths are within 1 cm without loss and read about 0.5 % long with RG-58 loss, at the exact VF |
 | Stack | Deepest display call chain about 650 of 960 bytes by `-fstack-usage` (worked out for H7; the largest frames have not grown since). Estimate, not measured on the device |
 | Host tests and sanitizers | Pass |
 | Hardware, Field-20261212-H5 on one NanoVNA-H | Written by DFU and verified by read-back. Boots to "Not calibrated" on 20 m with Menu / Skip / Calibrate, answers USB queries without leaving the display. Earlier builds on the same device: touch works, a saved calibration is restored at power-on |

@@ -39,6 +39,7 @@ static bool duplicate, weak, write_fails, loud;
 #define FIELD_RECORD_ERASE(slot) (memset((void *)FIELD_RECORD(slot),0xff,sizeof pages[0]), ++erases)
 // Flash can only clear bits. A worn cell loses one more.
 #define FIELD_RECORD_PUT(at, half) (*(uint16_t *)(at) &= (half) & (write_fails ? 0xfffe : 0xffff))
+#define FIELD_PENDING(slot) ((const field_pending_t *)(FIELD_RECORD(slot)+1))
 static field_state_t state;
 static void calculate_gamma(void) {}
 static void (*sample_func)(void)=calculate_gamma;
@@ -105,7 +106,7 @@ int main(void)
   loud=true;                                // outside the stored range
   assert(!field_capture_band(band,5,0) && !erases);
   loud=false;
-  assert(field_capture_band(other,3,0) && field_capture_band(band,5,0) && erases==2);
+  assert(field_capture_band(other,3,0) && field_capture_band(band,5,0) && !erases);
   assert(!field_slot_ok(band,5) && !field_slot_ok(other,3) && !(cal_status & CALSTAT_APPLY));
   assert(!field_capture_band(band,5,2));    // LOAD cannot follow OPEN directly
   duplicate=true;
@@ -132,6 +133,26 @@ int main(void)
     assert(cabs(measured[0][i][0]+I*measured[0][i][1]-expected)<3e-4);
   }
   assert(field_center_terms(terms) && fabsf(terms[0][0]-0.03f)<1e-4f);
+
+  // A second run leaves the calibration alone until LOAD, however it ends.
+  uint16_t before[sizeof(field_record_t)/2];
+  memcpy(before,FIELD_RECORD(5),sizeof before);
+  erases=0;
+  for (unsigned n=0;n<3;n++) {
+    assert(field_capture_band(band,5,0) && field_slot_ok(band,5));
+    if (n) assert(field_capture_band(band,5,1) && field_slot_ok(band,5));
+    assert(erases==n && !memcmp(before,FIELD_RECORD(5),sizeof before));
+  }
+  assert(field_select_grid(band,5));       // cancelled: the old one is back
+  assert(field_capture_band(band,5,0) && !field_capture_band(band,5,2));  // stale SHORT is gone
+  assert(field_slot_ok(band,5) && field_capture_band(band,5,1));
+  assert(!field_capture_band(other,5,2) && field_slot_ok(band,5));        // another grid
+  duplicate=true;                          // LOAD not fitted: rejected before it replaces
+  assert(!field_capture_band(band,5,2) && field_slot_ok(band,5));
+  duplicate=false;
+  assert(field_capture_band(band,5,2) && field_slot_ok(band,5));
+  assert(!field_capture_band(band,5,2) && field_slot_ok(band,5));         // nothing pending any more
+  assert(field_select_grid(band,5));
 
   // A stock slot recalled over USB never counts as a band calibration.
   stock=current_props;

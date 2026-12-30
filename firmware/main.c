@@ -1297,14 +1297,14 @@ static uint32_t field_record_sum(uint32_t sum, uint16_t half)
   return ((sum << 5) | (sum >> 27)) + half;
 }
 
-// A record counts only for this exact grid, bandwidth and number of standards.
-static const field_record_t *field_record_ref(const field_band_t *p, int slot, unsigned count)
+// A record counts only for this exact grid and bandwidth, with all standards.
+static const field_record_t *field_record_ref(const field_band_t *p, int slot)
 {
   if (slot < 0 || slot >= FIELD_SLOTS)
     return NULL;
   const field_record_t *r = FIELD_RECORD(slot);
   if (r->magic != FIELD_RECORD_MAGIC || r->start_hz != p->start_hz ||
-      r->step_hz != p->step_hz || r->count != count || r->bw != bandwidth)
+      r->step_hz != p->step_hz || r->count != 3 || r->bw != bandwidth)
     return NULL;
   const uint16_t *half = (const uint16_t *)r;
   uint32_t sum = 0;
@@ -1315,49 +1315,94 @@ static const field_record_t *field_record_ref(const field_band_t *p, int slot, u
 
 static const uint8_t field_standards[] = { CAL_OPEN, CAL_SHORT, CAL_LOAD };
 
-// Unpack the stored raw standards into the working calibration arrays.
-static void field_record_load(const field_record_t *r)
+// Unpack one stored raw standard into the working calibration arrays.
+static void field_standard_load(const int16_t data[][2], unsigned j)
 {
-  for (unsigned j = 0; j < r->count; ++j)
-    for (unsigned i = 0; i < POINTS_COUNT; ++i)
-      for (unsigned k = 0; k < 2; ++k)
-        cal_data[field_standards[j]][i][k] = r->data[j][i][k] * (1.0f / 16384);
+  for (unsigned i = 0; i < POINTS_COUNT; ++i)
+    for (unsigned k = 0; k < 2; ++k)
+      cal_data[field_standards[j]][i][k] = data[i][k] * (1.0f / 16384);
 }
 
-// Write the first count raw standards from the working arrays as Q14 and
-// accept the page only after it reads back with a matching checksum.
-static bool field_record_save(const field_band_t *p, int slot, unsigned count)
+// One value of a raw standard as Q14. n counts re and im alternately.
+static uint16_t field_standard_half(unsigned j, unsigned n)
 {
-  const uint32_t head[4] = { FIELD_RECORD_MAGIC, p->start_hz, p->step_hz, count | (uint32_t)bandwidth << 16 };
-  for (unsigned j = 0; j < count; ++j)
-    for (unsigned i = 0; i < POINTS_COUNT; ++i)
-      for (unsigned k = 0; k < 2; ++k)
-        if (!(fabsf(cal_data[field_standards[j]][i][k]) < 1.999f))
-          return false;
+  float v = cal_data[field_standards[j]][n / 2][n % 2] * 16384;
+  return (uint16_t)(int16_t)(v < 0 ? v - 0.5f : v + 0.5f);
+}
+
+// OPEN and SHORT wait behind the record on the band's own page, so the old
+// calibration stays valid until LOAD completes the new one.
+#define FIELD_PENDING(slot) ((const field_pending_t *)(FIELD_RECORD(slot) + 1))
+_Static_assert(sizeof(field_record_t) + sizeof(field_pending_t) <= 0x800, "record and pending standards share a page");
+
+// Start a run: blank the pending area. Flash is erased by the page, so if a
+// cancelled run left something there the record is put back afterwards.
+static void field_pending_clear(int slot)
+{
+  const uint16_t *at = (const uint16_t *)FIELD_RECORD(slot);
+  const uint16_t *tail = (const uint16_t *)FIELD_PENDING(slot);
+  unsigned n = 0;
+  while (n < sizeof(field_pending_t) / 2 && tail[n] == 0xffff) ++n;
+  if (n == sizeof(field_pending_t) / 2)
+    return;
+  // The transmission terms are not used by the instrument display.
+  uint16_t *keep = (uint16_t *)cal_data[CAL_THRU];
+  _Static_assert(sizeof(field_record_t) <= 2 * sizeof cal_data[0], "two arrays hold a record");
+  memcpy(keep, at, sizeof(field_record_t));
+  FIELD_RECORD_ERASE(slot);
+  for (n = 0; n < sizeof(field_record_t) / 2; ++n)
+    FIELD_RECORD_PUT(at + n, keep[n]);
+}
+
+static uint32_t field_pending_sum(const field_band_t *p, int slot, unsigned j)
+{
+  const uint16_t *half = (const uint16_t *)FIELD_PENDING(slot)->data[j];
+  uint32_t sum = p->start_hz ^ p->step_hz ^ bandwidth;
+  for (unsigned n = 0; n < POINTS_COUNT * 2; ++n)
+    sum = field_record_sum(sum, half[n]);
+  return sum;
+}
+
+static bool field_pending_save(const field_band_t *p, int slot, unsigned j)
+{
+  const field_pending_t *w = FIELD_PENDING(slot);
+  for (unsigned n = 0; n < POINTS_COUNT * 2; ++n)
+    FIELD_RECORD_PUT(&w->data[j][n / 2][n % 2], field_standard_half(j, n));
+  uint32_t sum = field_pending_sum(p, slot, j);
+  const uint16_t *at = (const uint16_t *)&w->checksum[j];
+  FIELD_RECORD_PUT(at, (uint16_t)sum);
+  FIELD_RECORD_PUT(at + 1, (uint16_t)(sum >> 16));
+  // Compare with RAM as well: the sum alone was taken from what flash holds.
+  for (unsigned n = 0; n < POINTS_COUNT * 2; ++n)
+    if ((uint16_t)w->data[j][n / 2][n % 2] != field_standard_half(j, n))
+      return false;
+  return w->checksum[j] == sum;
+}
+
+// Replace the record with the three raw standards in the working arrays and
+// accept the page only after it reads back with a matching checksum.
+static bool field_record_save(const field_band_t *p, int slot)
+{
+  const uint32_t head[4] = { FIELD_RECORD_MAGIC, p->start_hz, p->step_hz, 3 | (uint32_t)bandwidth << 16 };
   const uint16_t *at = (const uint16_t *)FIELD_RECORD(slot);
   const uint16_t *src = (const uint16_t *)head;
   uint32_t sum = 0;
   FIELD_RECORD_ERASE(slot);
   for (unsigned n = 0; n < offsetof(field_record_t, checksum) / 2; ++n) {
     unsigned d = n - offsetof(field_record_t, data) / 2;   // wraps below the data
-    uint16_t half = 0;
-    if (n < offsetof(field_record_t, data) / 2)
-      half = src[n];
-    else if (d < count * POINTS_COUNT * 2) {
-      float v = cal_data[field_standards[d / (POINTS_COUNT * 2)]][d / 2 % POINTS_COUNT][d % 2] * 16384;
-      half = (uint16_t)(int16_t)(v < 0 ? v - 0.5f : v + 0.5f);
-    }
+    uint16_t half = n < offsetof(field_record_t, data) / 2 ? src[n] :
+                    field_standard_half(d / (POINTS_COUNT * 2), d % (POINTS_COUNT * 2));
     sum = field_record_sum(sum, half);
     FIELD_RECORD_PUT(at + n, half);
   }
   FIELD_RECORD_PUT(at + offsetof(field_record_t, checksum) / 2, (uint16_t)sum);
   FIELD_RECORD_PUT(at + offsetof(field_record_t, checksum) / 2 + 1, (uint16_t)(sum >> 16));
-  return field_record_ref(p, slot, count) != NULL;
+  return field_record_ref(p, slot) != NULL;
 }
 
 bool field_slot_ok(const field_band_t *p, int slot)
 {
-  return field_record_ref(p, slot, 3) != NULL;
+  return field_record_ref(p, slot) != NULL;
 }
 
 bool field_center_terms(float terms[3][2])
@@ -1402,10 +1447,11 @@ static bool field_terms_ok(void)
 
 bool field_select_grid(const field_band_t *p, int slot)
 {
-  const field_record_t *r = field_record_ref(p, slot, 3);
+  const field_record_t *r = field_record_ref(p, slot);
   field_set_grid(p);
   if (r) {
-    field_record_load(r);
+    for (unsigned j = 0; j < 3; ++j)
+      field_standard_load(r->data[j], j);
     if (!field_terms_ok()) {
       field_cancel_cal();
       r = NULL;
@@ -1420,18 +1466,21 @@ bool field_capture_band(const field_band_t *p, int slot, unsigned step)
   if (step >= 3 || slot < 0 || slot >= FIELD_SLOTS)
     return false;
   field_set_grid(p);
-  if (step) {
-    // Continue only from this band's own partial result of the same run.
-    const field_record_t *r = field_record_ref(p, slot, step);
-    if (!r)
+  if (!step)
+    field_pending_clear(slot);
+  for (unsigned j = 0; j < step; ++j) {
+    // Continue only from this band's own standards of the same run.
+    const field_pending_t *w = FIELD_PENDING(slot);
+    if (w->checksum[j] != field_pending_sum(p, slot, j))
       return false;
-    field_record_load(r);
-    cal_status = step == 1 ? CALSTAT_OPEN : CALSTAT_OPEN | CALSTAT_SHORT;
+    field_standard_load(w->data[j], j);
+    cal_status |= j ? CALSTAT_SHORT : CALSTAT_OPEN;
   }
   cal_collect(field_standards[step]);
   for (unsigned i = 0; i < POINTS_COUNT; ++i) {
     const float *cur = cal_data[field_standards[step]][i];
-    if (!isfinite(cur[0]) || !isfinite(cur[1]))
+    // Reject invalid readings and what Q14 cannot hold.
+    if (!(fabsf(cur[0]) < 1.999f) || !(fabsf(cur[1]) < 1.999f))
       return false;
     // Two standards that read alike mean one of them was not fitted.
     for (unsigned j = 0; j < step; ++j) {
@@ -1441,10 +1490,12 @@ bool field_capture_band(const field_band_t *p, int slot, unsigned step)
         return false;
     }
   }
-  if (!field_record_save(p, slot, step + 1))
+  if (step < 2)
+    return field_pending_save(p, slot, step);
+  if (!field_record_save(p, slot))
     return false;
   // The raw standards are saved. Now the terms may replace them in RAM.
-  return step < 2 || field_terms_ok();
+  return field_terms_ok();
 }
 
 static void
