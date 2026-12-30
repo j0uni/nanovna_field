@@ -10,7 +10,7 @@ By Jouni, OH3CUF.
 |---|---|---|---|
 | ![Tune view](previews/firmware/tune.png) | ![Band view](previews/firmware/band.png) | ![Return loss view](previews/firmware/rl.png) | ![Meter view](previews/firmware/meter.png) |
 
-> **Status: experimental.** Field-20261215-H11 runs on one NanoVNA-H and is being tested there; earlier builds have been tried by a few other owners. RF accuracy, timing and stack margin have not been verified on hardware. See [Status](#status). Flashing replaces the stock firmware and its saved calibrations.
+> **Status: experimental.** Field-20261230-H15 runs on one NanoVNA-H and is being tested there; its full calibration and the cable test have not been checked on a device yet. Earlier builds have been tried by a few other owners. RF accuracy, timing and stack margin have not been verified on hardware. See [Status](#status). Flashing replaces the stock firmware and its saved calibrations.
 
 ## Features
 
@@ -263,17 +263,17 @@ Fonts and icons are generated tables that are checked in. Regenerating them need
 
 ## Status
 
-| Checked, 15 December 2026 | Result |
+| Checked, 30 December 2026 | Result |
 |---|---|
-| Flash (H11) | 95,452 / 98,304 bytes |
-| SRAM (H11) | 200 bytes left in the heap region; instrument state 1,820 bytes |
-| Cable test and 70 cm ranges (after H11, 30 December 2026) | In the source, not in the browser installer's image. Host tests and sanitizers pass. H15 boots and measures on one NanoVNA-H, with a steady reference signal over 390–490 MHz; a full calibration and the cable test have not been checked on a device. Flash 95,104 bytes, 180 bytes left in the heap region, state 1,844 bytes. In a simulation, lengths are within 1 cm without loss and read about 0.5 % long with RG-58 loss, at the exact VF |
+| Flash (H15) | 95,104 / 98,304 bytes |
+| SRAM (H15) | 180 bytes left in the heap region; instrument state 1,844 bytes |
 | Stack | Deepest display call chain about 650 of 960 bytes by `-fstack-usage` (worked out for H7; the largest frames have not grown since). Estimate, not measured on the device |
 | Host tests and sanitizers | Pass |
 | Hardware, Field-20261212-H5 on one NanoVNA-H | Written by DFU and verified by read-back. Boots to "Not calibrated" on 20 m with Menu / Skip / Calibrate, answers USB queries without leaving the display. Earlier builds on the same device: touch works, a saved calibration is restored at power-on |
 | Calibration and band scan on the same device (H6) | One calibration pass covered all eleven bands. On a multiband home antenna the scan ranked the bands, and the Tune and Meter views of the same bands agreed with it (owner's photos). Not compared with a reference analyzer |
 | H7 (4 m, 2 m, 70 cm) on the same device | Written by DFU and verified by read-back; the eleven earlier calibrations were kept. The owner reports that it works. Accuracy on the new bands, 70 cm in particular, has not been measured |
 | H8–H11 on the same device (ILI9341) | Each written by DFU and verified by read-back, calibrations kept. H11 boots to Tune on 20 m, calibrated; `info` reports the display awake, on and 16-bit and its memory test passed, and a screen read back over USB shows the new wording. The Return loss and Meter views have not been checked on the device screen |
+| H15 (cable test, 70 cm ranges, confirmed calibration) on the same device | Written by DFU and verified by read-back, settings area unchanged. Boots and measures, with a steady reference signal over 390–490 MHz. A full calibration, cancelling one, the cable test and the close sweep have not been checked on a device. In a simulation, cable lengths are within 1 cm without loss and read about 0.5 % long with RG-58 loss, at the exact VF |
 | ST7789 displays (H8–H10, other owners) | Several units show the display. One stays white on H8 and H9 although the firmware answers over USB. H9 waits for the SPI bus to go idle before each command, and H10 switches to SPI mode 3 as DiSlord's firmware uses; whether that fixes this unit is not known yet |
 | Not yet verified on hardware | Skip, sweep timing, lever repeat, power-on resume, stack margin, RF accuracy against known loads |
 
