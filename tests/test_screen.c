@@ -11,8 +11,9 @@
 static field_state_t workspace;
 static field_prefs_t prefs;
 static float samples[FIELD_POINTS][2];
-static bool exact, slot[FIELD_BAND_COUNT], bad_standard, save_fails;
+static bool exact, slot[FIELD_SLOTS], bad_standard, save_fails;
 static int grid = -1;
+static const field_band_t *grid_band;
 static unsigned standard_count, pref_saves, touch_setups, updates;
 static char labels[8192];
 static uint16_t lcd[240][320];
@@ -25,13 +26,17 @@ static uint32_t clock_ms;
 static field_prefs_t flash;        // what survives power off
 void field_prefs_save(void) { ++pref_saves; flash=prefs; }
 uint32_t field_now(void) { return clock_ms; }
-bool field_grid_ok(const field_band_t *b) { return exact && grid>=0 && b==&field_bands[grid]; }
-bool field_slot_ok(const field_band_t *b, int i) { assert(b==&field_bands[i]); return slot[i]; }
+static const field_band_t *right(int i) {
+  return i==FIELD_CABLE_SLOT?&field_cable_grid:i==FIELD_UHF && prefs.uhf?&field_uhf[prefs.uhf-1]:&field_bands[i];
+}
+bool field_grid_ok(const field_band_t *b) { return exact && grid>=0 && b==grid_band; }
+static int uhf_cal;                // range the 70 cm record was made for
+bool field_slot_ok(const field_band_t *b, int i) { assert(b==right(i)); return slot[i] && (i!=FIELD_UHF || prefs.uhf==uhf_cal); }
 bool field_select_grid(const field_band_t *b, int i) {
-  assert(b==&field_bands[i]);
   grid=i;
+  grid_band=b;
   standard_count=0;
-  return exact=slot[i];
+  return exact=field_slot_ok(b,i);
 }
 bool field_center_terms(float terms[3][2]) {
   memset(terms,0,3*sizeof terms[0]);
@@ -40,9 +45,11 @@ bool field_center_terms(float terms[3][2]) {
 }
 void field_cancel_cal(void) { standard_count=0; exact=false; }
 // Each slot counts the standards it holds. Three make a calibration.
-static int stage[FIELD_BAND_COUNT];
+static int stage[FIELD_SLOTS];
 bool field_capture_band(const field_band_t *b, int i, unsigned step) {
-  assert(b==&field_bands[i] && step<3);
+  assert(b==right(i) && step<3);
+  if (i==FIELD_UHF) uhf_cal=prefs.uhf;
+  grid_band=b;
   if (!step) stage[i]=0;
   slot[i]=false;
   exact=false;
@@ -111,6 +118,7 @@ static void bandtile(int i) {
   field_touch(160,49+42*g);
   field_touch(80+160*(at%2),70+83*(at/2));
 }
+static void menu(int i) { field_touch(80+160*(i%2),55+52*(i/2)); }
 static void tile4(int i) { field_touch(80+160*(i%2),80+105*(i/2)); }
 static void frame(void) { field_complete(samples); }
 static void three(void) { frame();frame();frame(); }
@@ -141,7 +149,7 @@ static void length(const char *digits) {
 }
 static void wire(int id) {
   key4(0);
-  tile6(3);
+  menu(3);
   has("Dipole");
   tile4(id);
 }
@@ -162,14 +170,14 @@ static void first_use(void) {
   has("UNCAL");
   has("1.09");
   snapshot("uncal");
-  key4(0); tile6(3);               // length advice still needs a calibration
+  key4(0); menu(3);               // length advice still needs a calibration
   has("Calibrate this band first");
   next();
   memset(&workspace,0,sizeof workspace);   // power cycle: no question asked again
   prefs=flash;
   field_open();
   assert(workspace.raw && field_running());
-  key4(0); tile6(2);               // Menu, Calibrate
+  key4(0); menu(2);               // Menu, Calibrate
   has("Replaces every band");
   has("1 / 3");
   has("OPEN");
@@ -314,10 +322,10 @@ static void navigation(void) {
   field_lever(2);                  // long push leaves the keys
   assert(workspace.focus<0 && workspace.page==0);
   field_lever(2);
-  has("Wire helper");
+  has("Wire|");
   snapshot("menu");
-  has("Scan|");
-  tile6(4);
+  has("Scan|"); has("Cable|");
+  menu(5);
   has("Update");
   snapshot("system");
   unsigned saves=pref_saves;
@@ -333,8 +341,8 @@ static void navigation(void) {
   has("Tap again");
   tile6(2);
   assert(updates==1);
-  tile6(5);                        // Back spans the last row
-  has("Wire helper");
+  tile6(5);
+  has("Cable|");
   field_lever(2);
   assert(workspace.page==0 && field_running());
 
@@ -368,7 +376,7 @@ static void navigation(void) {
   assert(field_active && workspace.band==5 && workspace.cal && exact && field_running());
   three();
 
-  key4(0); tile6(2);               // recalibrate, then change your mind
+  key4(0); menu(2);               // recalibrate, then change your mind
   next();
   assert(!exact);
   back();                          // the first capture already replaced the slots
@@ -414,7 +422,7 @@ static void scanning(void) {
   memcpy(keep,samples,sizeof keep);
   assert(workspace.band==5 && workspace.cal);
   slot[7]=false;                           // 15 m has no calibration
-  key4(0); tile6(1);
+  key4(0); menu(1);
   has("Band scan");
   has("160 m");
   snapshot("scan-run");
@@ -438,21 +446,21 @@ static void scanning(void) {
   assert(workspace.page==0 && workspace.band==5 && field_running());
 
   // Cancel, a long push and a USB command all give the sweep back.
-  key4(0); tile6(1);
+  key4(0); menu(1);
   antenna(40); frame(); frame();
   assert(grid==2);
   field_touch(160,216);
   assert(workspace.page==0 && grid==5 && exact && field_running());
-  key4(0); tile6(1); frame();
+  key4(0); menu(1); frame();
   field_lever(2);
   assert(workspace.page==0 && grid==5 && exact);
-  key4(0); tile6(1); frame();
+  key4(0); menu(1); frame();
   field_close();
   field_open();
   assert(workspace.page==0 && grid==5 && exact && workspace.band==5);
 
   // Rescan, then open the best band on the frequency that was found.
-  key4(0); tile6(1);
+  key4(0); menu(1);
   scan_all();
   field_touch(260,216);                    // Rescan
   scan_all();
@@ -471,7 +479,7 @@ static void scanning(void) {
 
 static void wires(void) {
   antenna(68); three();
-  key4(0); tile6(3);               // straight to the antenna types
+  key4(0); menu(3);               // straight to the antenna types
   has("Dipole");
   snapshot("wire-types");
   tile4(3);
@@ -509,15 +517,114 @@ static void wires(void) {
   field_touch(310,120);
   assert(workspace.cursor==100);
   three();
-  key4(0); tile6(3);
+  key4(0); menu(3);
   has("inside the band");
   next();
   field_touch(170,120);
 }
 
+// One end reflection at cm, optionally a fault before it, at VF 0.66.
+static void coax(double cm,double rho,double fault_cm,double fault) {
+  for (int i=0;i<101;++i) {
+    double k=-4*M_PI*(i+1)*1e6/(0.66*29979245800.0);
+    samples[i][0]=rho*cos(k*cm)+fault*cos(k*fault_cm);
+    samples[i][1]=rho*sin(k*cm)+fault*sin(k*fault_cm);
+  }
+}
+static void cables(void) {
+  float keep[FIELD_POINTS][2];
+  memcpy(keep,samples,sizeof keep);
+  int band=workspace.band;
+  key4(0); menu(4);
+  assert(workspace.page==22 && grid==FIELD_CABLE_SLOT && field_running() && !workspace.valid && field_fine()<0);
+  has("UNCAL"); has("Measuring"); has("VF 0.66");
+  coax(1234,0.9,0,0); frame();
+  has("1234"); has("rough reading"); hasnt("Open");
+  field_touch(260,216);                    // Calibrate: only the cable grid
+  has("Calibrate cable test"); has("OPEN"); hasnt("every band");
+  snapshot("cable-cal");
+  bad_standard=true; next(); has("That did not work"); bad_standard=false;
+  calibrate();
+  assert(workspace.page==22 && slot[FIELD_CABLE_SLOT] && workspace.cal);
+  frame();
+  has("LIVE"); has("1234"); has("Open"); has("End of the cable, or a break"); has("2000 cm");
+  snapshot("cable");
+  coax(2510,0.7,870,0.22); frame();
+  has("2510"); has("before the end");
+  assert(strstr(labels,"Problem at 86") || strstr(labels,"Problem at 87"));
+  snapshot("cable-fault");
+  coax(430,-0.95,0,0); frame();
+  has("Shorted end"); has("430");
+  coax(0,1,0,0); frame();
+  has("Nothing connected");
+  coax(3000,0.01,0,0); frame();
+  has("No reflection");
+  samples[5][0]=NAN; frame();
+  has("NO SIGNAL"); has("No valid reading");
+  coax(1234,0.9,0,0); frame();
+  forget();
+  field_touch(160,216);                    // next common velocity factor
+  assert(prefs.vf==70); has("VF 0.70"); has("1309");
+  field_lever(-1);
+  assert(prefs.vf==69); has("VF 0.69");
+  field_lever(-100); assert(prefs.vf==50);
+  field_lever(100); assert(prefs.vf==99);
+  field_touch(160,216); assert(prefs.vf==66);
+  field_touch(50,216);                     // Back returns the sweep to the band
+  assert(workspace.page==0 && grid==band && workspace.cal && !workspace.valid && field_running());
+  key4(0); menu(4); field_lever(2);        // so does a long push
+  assert(workspace.page==0 && grid==band);
+  key4(0); menu(4); field_touch(260,216); field_touch(50,216);
+  assert(workspace.page==22 && grid==FIELD_CABLE_SLOT && workspace.cal);
+  field_close(); field_open();             // and a USB command
+  assert(workspace.page==0 && grid==band && workspace.cal && !workspace.cable);
+  memcpy(samples,keep,sizeof keep);
+  three();
+}
+
+static void ranges(void) {
+  int band=workspace.band;
+  field_touch(30,12); bandtile(13);
+  assert(workspace.cal && field_fine()<0);
+  antenna(60); three();
+  assert(field_fine()<0);                  // narrow steps need no close sweep
+  key4(0); menu(5); has("430_440 MHz");
+  tile6(4); has("435_438 MHz"); assert(prefs.uhf==1 && !workspace.cal && !workspace.valid);
+  tile6(4); has("400_406 MHz");
+  tile6(4); has("400_480 MHz"); assert(flash.uhf==3);
+  snapshot("system-uhf");
+  tile6(5); menu(6);
+  has("UHF"); has("Not calibrated");
+  next(); calibrate(); next(); next();
+  assert(workspace.cal);
+  antenna(36); frame();
+  assert(workspace.valid && workspace.best==36 && field_fine()==31);
+  flat(1.05f,47); frame();                 // the close sweep: 390 + 31 + 4.7 MHz
+  assert(field_fine()<0 && workspace.near_hz==425700000 && workspace.best==36);
+  antenna(36); frame();
+  has("Best 1.05 at 425.700 MHz");
+  has("440.000 MHz");
+  snapshot("uhf");
+  flat(1.05f,47); frame();
+  antenna(2); frame();
+  assert(field_fine()==0);
+  key4(1); assert(field_fine()==0);        // Band
+  frame();
+  antenna(99); frame(); assert(field_fine()==90);
+  key4(1); key4(1); key4(1);
+  assert(workspace.page==3 && field_fine()<0 && field_spot()>=0);
+  key4(1);
+  key4(0); menu(5); tile6(4); has("430_440 MHz");
+  assert(!workspace.cal);
+  uhf_cal=0;
+  tile6(5); menu(6);
+  field_touch(30,12); bandtile(band);
+  antenna(68); three();
+}
+
 // A second calibration is compared with the one it replaces.
 static void comparison(void) {
-  key4(0); tile6(2);
+  key4(0); menu(2);
   calibrate();
   next();                          // antenna connected
   memset(samples,0,sizeof samples);
@@ -566,6 +673,8 @@ int main(void) {
   tuning();
   navigation();
   scanning();
+  cables();
+  ranges();
   wires();
   comparison();
 
@@ -606,6 +715,6 @@ int main(void) {
   has("439.750 MHz");
   field_idle();
   assert(pref_saves==before+1);
-  printf("PASS: first use, calibration, five views, pin, hold, meter, bands, band scan, USB handover, wire trials and power-on resume (%zu bytes of state)\n",sizeof workspace);
+  printf("PASS: first use, calibration, five views, pin, hold, meter, bands, band scan, cable test, 70 cm ranges, USB handover, wire trials and power-on resume (%zu bytes of state)\n",sizeof workspace);
   return 0;
 }

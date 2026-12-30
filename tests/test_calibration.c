@@ -32,10 +32,10 @@ static properties_t current_props, stock, *active_props=&current_props;
 #define domain_mode current_props._domain_mode
 #define freq_mode current_props._freq_mode
 #define electrical_delay current_props._electrical_delay
-static uint16_t pages[FIELD_BAND_COUNT][1024];
+static uint16_t pages[FIELD_SLOTS][1024];
 static unsigned erases;
 static bool duplicate, weak, write_fails, loud;
-#define FIELD_RECORD(slot) ((const field_record_t *)pages[(slot)<10?(slot)+4:13-(slot)])   // one page each, as on the board
+#define FIELD_RECORD(slot) ((const field_record_t *)pages[(slot)<10?(slot)+5:14-(slot)])   // one page each, as on the board
 #define FIELD_RECORD_ERASE(slot) (memset((void *)FIELD_RECORD(slot),0xff,sizeof pages[0]), ++erases)
 // Flash can only clear bits. A worn cell loses one more.
 #define FIELD_RECORD_PUT(at, half) (*(uint16_t *)(at) &= (half) & (write_fails ? 0xfffe : 0xffff))
@@ -96,7 +96,7 @@ int main(void)
   assert(frequencies[0]==13956250 && frequencies[100]==13956250+100*4375);
   assert(!field_grid_ok(band) && !field_center_terms(terms));
   assert(!field_capture_band(band,5,1));    // SHORT cannot come first
-  assert(!field_capture_band(band,5,3) && !field_capture_band(band,FIELD_BAND_COUNT,0));
+  assert(!field_capture_band(band,5,3) && !field_capture_band(band,FIELD_SLOTS,0));
 
   // One standard at a time across two bands, as the instrument does it.
   weak=true;
@@ -143,12 +143,30 @@ int main(void)
   bandwidth=1;
   assert(!field_select_grid(band,5) && !cal_status);
   bandwidth=0;
-  pages[9][300]^=4;
+  pages[10][300]^=4;
   assert(!field_slot_ok(band,5) && !field_select_grid(band,5));
-  pages[9][300]^=4;
+  pages[10][300]^=4;
   assert(field_select_grid(band,5));
-  memcpy(pages[8],pages[9],sizeof pages[8]);   // 20 m record on the 30 m page
+  memcpy(pages[9],pages[10],sizeof pages[9]);   // 20 m record on the 30 m page
   assert(!field_slot_ok(&field_bands[4],4));
+
+  // The cable test has a page of its own and leaves the bands alone.
+  for (unsigned k=0;k<3;k++)
+    assert(field_capture_band(&field_cable_grid,FIELD_CABLE_SLOT,k));
+  assert(field_slot_ok(&field_cable_grid,FIELD_CABLE_SLOT) && field_slot_ok(band,5));
+  assert(field_select_grid(&field_cable_grid,FIELD_CABLE_SLOT) && frequencies[100]==101000000);
+
+  // Another 70 cm range finds no calibration, the right one still does.
+  for (unsigned k=0;k<3;k++)
+    assert(field_capture_band(&field_uhf[2],FIELD_UHF,k));
+  assert(!field_slot_ok(&field_bands[FIELD_UHF],FIELD_UHF) && !field_slot_ok(&field_uhf[1],FIELD_UHF));
+  assert(field_select_grid(&field_uhf[2],FIELD_UHF));
+  // The close sweep recovers a known load between the calibrated points.
+  for (int i=0;i<POINTS_COUNT;i++) {
+    inject(i,0.2-0.1*I);
+    field_correct_between(i,45);
+    assert(cabs(measured[0][i][0]+I*measured[0][i][1]-(0.2-0.1*I))<3e-4);
+  }
   puts("PASS: OPEN, SHORT, LOAD across bands, complex S11 correction and compact band records in flash");
   return 0;
 }

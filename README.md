@@ -20,6 +20,8 @@ By Jouni, OH3CUF.
 - **Pin A and compare.** Store a sweep, adjust the antenna, and see the signed change at the same frequency.
 - **Band scan.** One tap sweeps all fourteen bands and lists them best first: lowest SWR, where it is, and whether the band is tuned, within reach of the radio's own tuner, needs an external tuner, or cannot be matched.
 - **One calibration pass for all bands.** Fit OPEN, SHORT and LOAD once each; all fourteen bands (160, 80, 60, 40, 30, 20, 17, 15, 12, 10, 6, 4 and 2 m and 70 cm) are measured and saved. Or skip it and measure uncalibrated, clearly marked `UNCAL`.
+- **Cable test.** Length of a coax, or the distance to a break, short or damaged spot, in centimetres.
+- **Selectable 70 cm range.** 430–440, 435–438 (satellites), 400–406 (radiosondes) or 400–480 MHz (balloons and satellites on one antenna).
 - **Wire helper.** Reversible trial lengths for dipoles and end-fed half waves, diagnostics for random wires.
 - **Touch and lever.** Everything works with either.
 - **USB stays compatible.** The NanoVNA shell is still there for NanoVNA-Saver and scripts.
@@ -62,7 +64,26 @@ The same match in dB, the way most analyzers and VNAs report it. Higher is bette
 |---|---|---|---|
 | ![Menu](previews/firmware/menu.png) | ![Band groups](previews/firmware/bands.png) | ![Bands](previews/firmware/band-pick.png) | ![System](previews/firmware/system.png) |
 
-Bands are picked in two steps so the keys stay large: a group, then the band. A dot on a band means it has a saved calibration. Band edges follow IARU Region 1; 60 m uses a 5.350–5.370 MHz window around the allocation. 4 m is 70.0–70.5 MHz, 2 m 144–146 MHz and 70 cm 430–440 MHz; national allocations are often narrower (Finland: 70.0–70.3 and 432–438 MHz). 70 cm is measured on the third harmonic of the signal source, so expect more noise there. **System** holds touch setup, the SWR limit (2.0 or 1.5), firmware update mode and PC control.
+Bands are picked in two steps so the keys stay large: a group, then the band. A dot on a band means it has a saved calibration. Band edges follow IARU Region 1; 60 m uses a 5.350–5.370 MHz window around the allocation. 4 m is 70.0–70.5 MHz, 2 m 144–146 MHz and 70 cm 430–440 MHz; national allocations are often narrower (Finland: 70.0–70.3 and 432–438 MHz). 70 cm is measured on the third harmonic of the signal source, so expect more noise there. **System** holds touch setup, the SWR limit (2.0 or 1.5), firmware update mode, PC control and the 70 cm range.
+
+### 70 cm range
+
+**System → 430–440 MHz** steps the 70 cm band through four ranges:
+
+| Range | Shown as | For | Step |
+|---|---|---|---|
+| 430–440 MHz | 70 cm | Amateur band | 125 kHz |
+| 435–438 MHz | Sat | Amateur satellites | 37.5 kHz |
+| 400–406 MHz | Sonde | Radiosondes (weather balloons) | 75 kHz |
+| 400–480 MHz | UHF | Balloons and satellites on one antenna | 1 MHz |
+
+On 400–480 MHz every sweep is followed by a second one, ±5 MHz around the lowest SWR in 100 kHz steps. Tune then gives the best frequency from the close sweep, while the chart keeps the whole range. The error terms are interpolated between the 1 MHz calibration points; that works when the calibration point is at most about 10 m of cable away from the device, and gets worse with a longer cable.
+
+The ranges share one calibration page. After changing the range, calibrate again; until you do, going back to the earlier range finds its calibration intact.
+
+| Range in System | Close sweep result |
+|---|---|
+| ![Range](previews/firmware/system-uhf.png) | ![400–480 MHz](previews/firmware/uhf.png) |
 
 ### Band scan
 
@@ -87,13 +108,27 @@ Bands are picked in two steps so the keys stay large: a group, then the band. A 
 |---|---|---|
 | ![Calibration due](previews/firmware/cal-due.png) | ![OPEN](previews/firmware/cal-open.png) | ![Saved](previews/firmware/cal-saved.png) |
 
-Fit OPEN, SHORT and 50 Ω LOAD at the antenna end of the feed cable and tap **Capture** for each. Each standard is swept on all fourteen bands before you change it. Results are saved per band and read back before they are trusted. The first capture replaces the calibration of every band.
+Fit OPEN, SHORT and 50 Ω LOAD at the antenna end of the feed cable and tap **Capture** for each. Each standard is swept on all fourteen bands before you change it. Results are saved per band and read back before they are trusted. The first capture replaces the calibration of every band. The cable test has its own calibration.
 
 **Skip** measures without calibration. The status reads `UNCAL` and the reading is only a rough guide.
 
 | Uncalibrated | What the new calibration changed |
 |---|---|
 | ![Uncalibrated](previews/firmware/uncal.png) | ![Calibration effect](previews/firmware/cal-effect.png) |
+
+### Cable test
+
+**Menu → Cable** sweeps 1–101 MHz and turns the reflection into distance. Connect one end of the cable and leave the far end open (or shorted), with no antenna on it.
+
+| Cable length | Problem before the end | Calibration |
+|---|---|---|
+| ![Cable](previews/firmware/cable.png) | ![Fault](previews/firmware/cable-fault.png) | ![Cable calibration](previews/firmware/cable-cal.png) |
+
+- The large number is the distance to the strongest reflection, in centimetres: the end of the cable, or a complete break or short. If it is shorter than the cable you have, that is where the problem is.
+- A clear smaller reflection before it is reported as **Problem at … cm**, such as a crushed spot, water or a bad joint.
+- **VF** is the velocity factor of the cable. Tap it for common values (0.66, 0.70, 0.80, 0.83, 0.85, 0.88) or move the lever for steps of 0.01. Solid polyethylene coax such as RG-58 and RG-213 is 0.66; for foam cables use the maker's figure. The length is only as good as this number: 1 % off is 10 cm in 10 m. Adjust VF until a cable of known length reads right, and use that for the same cable type.
+- **Calibrate** takes OPEN, SHORT and LOAD at the device's connector, where the cable will be connected. It is separate from the band calibration and is saved. Without it the reading is marked `UNCAL`, and open and short are not told apart.
+- Limits: about 90 m at VF 0.66 (more at a higher VF). A longer cable reads too short. Two reflections closer than about 3 m merge into one, and a problem in the first metre or two is not reported separately. Reflections below 5 % are ignored.
 
 ### Wire helper
 
@@ -194,7 +229,7 @@ You need `dfu-util` and a built `firmware/build-cuf/ch.bin`.
    ```
 3. To go back, write your backup or a stock image the same way.
 
-Field keeps one 2 KB flash page per band for calibration (0x08019000–0x0801FFFF) and its settings in the config page. Calibrations saved by other firmware in the stock slots are overwritten on the first calibration. The stock save slots are gone: USB `save` and `recall` only answer that there is no slot. Do not use the upstream `make flash` target; it selects a different build.
+Field keeps one 2 KB flash page per band and one for the cable test for calibration (0x08018800–0x0801FFFF) and its settings in the config page. Calibrations saved by other firmware in the stock slots are overwritten on the first calibration. The stock save slots are gone: USB `save` and `recall` only answer that there is no slot. Do not use the upstream `make flash` target; it selects a different build.
 
 ## Build
 
@@ -227,7 +262,8 @@ Fonts and icons are generated tables that are checked in. Regenerating them need
 | Checked, 15 December 2026 | Result |
 |---|---|
 | Flash (H11) | 95,452 / 98,304 bytes |
-| SRAM | 200 bytes left in the heap region; instrument state 1,820 bytes |
+| SRAM (H11) | 200 bytes left in the heap region; instrument state 1,820 bytes |
+| Cable test and 70 cm ranges (after H11, 30 December 2026) | In the source, not in the browser installer's image. Host tests and sanitizers pass; not yet run on a device. Flash 93,916 bytes, 180 bytes left in the heap region, state 1,844 bytes. In a simulation, lengths are within 1 cm without loss and read about 0.5 % long with RG-58 loss, at the exact VF |
 | Stack | Deepest display call chain about 650 of 960 bytes by `-fstack-usage` (worked out for H7; the largest frames have not grown since). Estimate, not measured on the device |
 | Host tests and sanitizers | Pass |
 | Hardware, Field-20261212-H5 on one NanoVNA-H | Written by DFU and verified by read-back. Boots to "Not calibrated" on 20 m with Menu / Skip / Calibrate, answers USB queries without leaving the display. Earlier builds on the same device: touch works, a saved calibration is restored at power-on |
@@ -237,7 +273,7 @@ Fonts and icons are generated tables that are checked in. Regenerating them need
 | ST7789 displays (H8–H10, other owners) | Several units show the display. One stays white on H8 and H9 although the firmware answers over USB. H9 waits for the SPI bus to go idle before each command, and H10 switches to SPI mode 3 as DiSlord's firmware uses; whether that fixes this unit is not known yet |
 | Not yet verified on hardware | Skip, sweep timing, lever repeat, power-on resume, stack margin, RF accuracy against known loads |
 
-Not implemented: five-band spot check, cable (distance to fault) and filter modes, Smith chart on the device, arbitrary spans.
+Not implemented: five-band spot check, filter mode, Smith chart on the device, arbitrary spans.
 
 The screenshots above are host renders of the same C display code with synthetic measurements, not photos of the device.
 

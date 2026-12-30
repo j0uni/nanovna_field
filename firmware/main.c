@@ -740,6 +740,15 @@ ensure_edit_config(void)
 
 #define DELAY_CHANNEL_CHANGE 2
 
+// A close sweep uses the band's error terms interpolated between its samples.
+static void field_correct_between(int i, int first)
+{
+  float e[3][2];
+  for (int j = ETERM_ED; j <= ETERM_ER; ++j)
+    field_between(cal_data[j], first, i, e[j]);
+  field_correct_s11(measured[0][i], e[ETERM_ED], e[ETERM_ES], e[ETERM_ER]);
+}
+
 // main loop for measurement
 bool sweep(bool break_on_operation)
 {
@@ -747,13 +756,18 @@ bool sweep(bool break_on_operation)
   // The instrument display reads CH0 only, and a single point in Meter.
   bool field = field_active;
   int spot = field ? field_spot() : -1;
+  // Or a close sweep between the samples of the band grid.
+  int fine = field ? field_fine() : -1;
   // blink LED while scanning
   palClearPad(GPIOC, GPIOC_LED);
   // Power stabilization after LED off, also align timings on i == 0
   for (i = 0; i < sweep_points; i++) {         // 5300
     if (frequencies[i] == 0) break;
     if (spot >= 0 && i != spot) continue;
-    delay = set_frequency(frequencies[i]);     // 700
+    uint32_t freq = frequencies[i];
+    if (fine >= 0)
+      freq = frequencies[fine] + i * ((frequencies[1] - frequencies[0]) / FIELD_FINE);
+    delay = set_frequency(freq);               // 700
     tlv320aic3204_select(0);                   // 60 CH0:REFLECT, reset and begin measure
     dsp_start(delay + ((i == 0 || spot >= 0) ? 1 : 0)); // 1900
     dsp_wait();
@@ -773,8 +787,10 @@ bool sweep(bool break_on_operation)
     // Only completed sweeps publish this raw sample to the effect page.
     if (field && i == FIELD_CENTER)
       memcpy(field_workspace()->effect.raw, measured[0][i], sizeof measured[0][i]);
-    if (cal_status & CALSTAT_APPLY)
-      apply_error_term_at(i);
+    if (cal_status & CALSTAT_APPLY) {
+      if (fine >= 0) field_correct_between(i, fine);
+      else apply_error_term_at(i);
+    }
 
     if (electrical_delay != 0)
       apply_edelay_at(i);
@@ -1172,9 +1188,8 @@ static void apply_error_term_at(int i)
 
 static void apply_edelay_at(int i)
 {
-  float w = 2 * VNA_PI * electrical_delay * frequencies[i] * 1E-12;
-  float s = sin(w);
-  float c = cos(w);
+  float s, c;
+  field_turn(electrical_delay * 1E-12f * frequencies[i], &c, &s);
   float real = measured[0][i][0];
   float imag = measured[0][i][1];
   measured[0][i][0] = real * c - imag * s;
@@ -1252,10 +1267,10 @@ uint32_t field_now(void) { return (uint32_t)chVTGetSystemTime() / (CH_CFG_ST_FRE
 
 // Band calibration records take the flash pages above the config page, one
 // each: bands 0-9 upward from 0x0801B000, later bands downward from
-// 0x0801A800, so a record never moves when a band is added. The page at
-// 0x08018800 is free. There is no stock save slot any more.
+// 0x0801A800, so a record never moves when a band is added. The cable test has
+// the last one, 0x08018800. There is no stock save slot any more.
 #define FIELD_RECORD(slot) ((const field_record_t *)(0x08018000 + ((slot) < 10 ? (slot) + 6 : 15 - (slot)) * 0x800))
-_Static_assert(FIELD_BAND_COUNT <= 14, "record pages are laid out for fourteen bands");
+_Static_assert(FIELD_SLOTS == 15, "every page above the config page holds a record");
 void flash_unlock(void);
 int flash_erase_page(uint32_t page_address);
 void flash_program_half_word(uint32_t address, uint16_t data);
@@ -1285,7 +1300,7 @@ static uint32_t field_record_sum(uint32_t sum, uint16_t half)
 // A record counts only for this exact grid, bandwidth and number of standards.
 static const field_record_t *field_record_ref(const field_band_t *p, int slot, unsigned count)
 {
-  if (slot < 0 || slot >= FIELD_BAND_COUNT)
+  if (slot < 0 || slot >= FIELD_SLOTS)
     return NULL;
   const field_record_t *r = FIELD_RECORD(slot);
   if (r->magic != FIELD_RECORD_MAGIC || r->start_hz != p->start_hz ||
@@ -1402,7 +1417,7 @@ bool field_select_grid(const field_band_t *p, int slot)
 
 bool field_capture_band(const field_band_t *p, int slot, unsigned step)
 {
-  if (step >= 3 || slot < 0 || slot >= FIELD_BAND_COUNT)
+  if (step >= 3 || slot < 0 || slot >= FIELD_SLOTS)
     return false;
   field_set_grid(p);
   if (step) {

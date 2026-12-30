@@ -270,7 +270,7 @@ void ili9341_read_memory(int x, int y, int w, int h, int len, uint16_t* out);
 /*
  * flash.c
  */
-// No stock slot: every page above the config page but one holds a band
+// No stock slot: every page above the config page holds a band or cable
 // calibration record, see FIELD_RECORD in main.c.
 #define SAVEAREA_MAX 0
 // Begin addr                   0x08018000

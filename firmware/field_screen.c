@@ -13,14 +13,21 @@
 enum page { TUNE, BAND, RX, METER, RLOSS,     // live views of the same band sweep
             MENU, BANDS, BANDSEL, SYSTEM, STANDARDS, CONNECT, SAMPLING, EFFECT,
             PROFILES, LENGTH, SETUP, ACQUIRE, RESULT, REJECT, REMOTE,
-            SCAN, SCANNED };                  // sweep every band, then the ranked list
+            SCAN, SCANNED,                    // sweep every band, then the ranked list
+            CABLE };                          // distance to the end or a fault
 enum { KEY_Y = 196, KEY_H = 40, BODY_Y = 27, BODY_H = 168 };
 enum { SHOW_DATA, SHOW_CAL, SHOW_FAIL, SHOW_WAIT };
 
 volatile bool field_active;
 static field_state_t *s;
 
-static const field_band_t *preset(void) { return &field_bands[s->band]; }
+// The 70 cm slot holds the range chosen in System.
+static const field_band_t *band_at(int i)
+{
+  int r = field_prefs()->uhf;
+  return i == FIELD_UHF && r && r < FIELD_UHF_RANGES ? &field_uhf[r-1] : &field_bands[i];
+}
+static const field_band_t *preset(void) { return band_at(s->band); }
 static uint32_t hz(int i) { return preset()->start_hz + i * preset()->step_hz; }
 static int xpos(int i) { return 30 + (14*i + 2)/5; }
 static bool live(void) { return s->page <= RLOSS; }
@@ -135,7 +142,13 @@ static void tile(int id, int n, int icon, const char *text, uint16_t color, bool
   // Icon and label form one centred group.
   if (icon == I_NONE)
     gfx_text(x+(w-tw)/2, y+(h-th)/2, text, font, fg, bg);
-  else {
+  else if (h < 50) {
+    // Low tiles: the icon stands beside the label.
+    if (tw > w-46) { font = F_M; tw = gfx_width(text,font); th = gfx_height(font); }
+    int left = x+(w-30-tw)/2;
+    gfx_icon(left, y+(h-24)/2, icon, fg, bg);
+    gfx_text(left+30, y+(h-th)/2, text, font, fg, bg);
+  } else {
     int gap = h > 80 ? 8 : 2, top = y+(h-24-gap-th)/2;
     gfx_icon(x+(w-24)/2, top, icon, fg, bg);
     gfx_text(x+(w-tw)/2, top+24+gap, text, font, fg, bg);
@@ -172,7 +185,7 @@ static void group_tile(int id)
     // The last group mixes metres and centimetres, so its labels stay whole.
     bool whole = id == GROUPS-1;
     for (int k = 0; k < group_size(id); ++k) {
-      const char *label = field_bands[band_groups[id][k]].label;
+      const char *label = band_at(band_groups[id][k])->label;
       if (k) { text[at++] = ' '; text[at++] = '*'; text[at++] = ' '; }
       while (*label && (whole || *label != ' ')) text[at++] = *label++;
       if (band_groups[id][k] == s->band) here = true;
@@ -194,12 +207,12 @@ static void pick_tile(int id)
   int band = band_groups[s->group][id];
   bool focus = id == s->focus;
   int x = 4+(id%2)*158, y = 30+(id/2)*83;
-  const char *text = field_bands[band].label;
+  const char *text = band_at(band)->label;
   uint16_t bg = focus ? C_TEXT : C_KEY;
   gfx_round(x, y, 154, 79, bg, C_BG);
   gfx_text(x+(154-gfx_width(text,F_L))/2, y+27, text, F_L,
            focus ? C_BG : band == s->band ? C_LIME : C_TEXT, bg);
-  if (field_slot_ok(&field_bands[band],band))
+  if (field_slot_ok(band_at(band),band))
     gfx_dot(x+154-13, y+13, focus ? C_BG : C_CYAN, bg);
 }
 
@@ -222,6 +235,7 @@ typedef struct {
   int16_t limit;      // dashed row, or -1
   int8_t mark;        // sample with a triangle on the baseline, or -1
   bool fill, pair;    // pair: two solid traces. Otherwise ys[1] is the dashed A.
+  bool distance;      // cable test: one trace, no band edges, the line is at s->best
   uint16_t color[2];
 } plot_t;
 
@@ -237,21 +251,22 @@ static int16_t clamp_y(float y16)
 static void plot(const plot_t *p)
 {
   int i = 0, x0 = xpos(0), x1 = xpos(1), H = p->h;
-  int traces = p->pair || s->compare ? 2 : 1;
+  bool compare = s->compare && !p->distance;
+  int traces = p->pair || compare ? 2 : 1, at = p->distance ? s->best : s->cursor;
   int prev[2] = {NO_Y, NO_Y};
-  int cx = xpos(s->cursor), tx = xpos(s->target), mx = p->mark >= 0 ? xpos(p->mark) : -99;
+  int cx = xpos(at), tx = xpos(s->target), mx = p->mark >= 0 ? xpos(p->mark) : -99;
   for (int left = 0; left < 288; left += 16) {
     for (int j = 0; j < 16; ++j) {
       int x = 26+left+j;
-      bool guard = x < xpos(10) || x > xpos(90);
+      bool guard = !p->distance && (x < xpos(10) || x > xpos(90));
       uint16_t base = guard ? C_SURFACE : C_BG;
-      if (x == xpos(10) || x == xpos(90)) base = gfx_mix(base, C_BLUE, 7);
+      if (!p->distance && (x == xpos(10) || x == xpos(90))) base = gfx_mix(base, C_BLUE, 7);
       uint16_t line = gfx_mix(base, C_LINE, guard ? 8 : 16);
       for (int y = 0; y < H; ++y) spi_buffer[16*y+j] = base;
       for (int g = 0; g < p->ngrid; ++g) spi_buffer[16*p->grid[g]+j] = line;
       if (p->limit >= 0 && p->limit < H && x%6 < 3)
         spi_buffer[16*p->limit+j] = gfx_mix(base, C_AMBER, 11);
-      if (x == tx && s->compare && tx != cx && !p->pair)
+      if (x == tx && compare && tx != cx && !p->pair)
         for (int y = x&1; y < H; y += 2) spi_buffer[16*y+j] = gfx_mix(base, C_CYAN, 10);
       if (x == cx)
         for (int y = 0; y < H; ++y) spi_buffer[16*y+j] = gfx_mix(base, C_TEXT, 9);
@@ -289,7 +304,7 @@ static void plot(const plot_t *p)
           spi_buffer[16*y+j] = gfx_mix(spi_buffer[16*y+j], color, bottom-top);
         }
         // Off the top of the scale: point up at the cursor.
-        if (x >= cx-3 && x <= cx+3 && t == 0 && s->ys[0][s->cursor] < 0)
+        if (x >= cx-3 && x <= cx+3 && t == 0 && s->ys[0][at] < 0)
           for (int y = 2+abs(x-cx); y < 6; ++y) spi_buffer[16*y+j] = color;
       }
       int d = x > mx ? x-mx : mx-x;
@@ -297,7 +312,7 @@ static void plot(const plot_t *p)
     }
     ili9341_bulk(26+left, p->top, 16, H);
   }
-  int y = s->ys[0][s->cursor];
+  int y = s->ys[0][at];
   if (y != NO_Y && y >= 48 && y <= (H-4)*16)
     gfx_dot(cx, p->top+(y>>4), p->color[0], C_BG);
 }
@@ -383,7 +398,7 @@ static int accepted(const float g[2], float *s_units)
 static void tune(bool fresh)
 {
   enum { TOP = 92, H = 85 };
-  static const plot_t p = {TOP, H, 5, {0,21,42,63,84}, -1, -1, true, false, {C_LIME, C_CYAN}};
+  static const plot_t p = {TOP, H, 5, {0,21,42,63,84}, -1, -1, true, false, false, {C_LIME, C_CYAN}};
   char t[44], w[12];
   float swr = field_swr(s->frame[s->cursor]);
   uint16_t color;
@@ -399,8 +414,15 @@ static void tune(bool fresh)
 
   // One sentence: the change since A, or where the match is.
   int off = s->best-s->cursor;
+  // The close sweep places the best point between the coarse steps.
+  int near = s->near_hz ? (int)(s->near_hz-hz(s->cursor)) : 0;
   if (compared(t, sizeof t, &color)) ;
-  else if ((off >= 2 || off <= -2) && field_swr(s->frame[s->best]) < swr-tolerance(swr)) {
+  else if (abs(near) >= 200000 && s->near_swr < swr-tolerance(swr)) {
+    char at[16];
+    fmt_swr(w, sizeof w, s->near_swr);
+    fmt_mhz(at, sizeof at, s->near_hz);
+    plot_printf(t, sizeof t, "Best %s at %s", w, at);
+  } else if (!s->near_hz && (off >= 2 || off <= -2) && field_swr(s->frame[s->best]) < swr-tolerance(swr)) {
     fmt_swr(w, sizeof w, field_swr(s->frame[s->best]));
     plot_printf(t, sizeof t, "Best %s is %u kHz %s", w,
                 (unsigned)((off < 0 ? -off : off)*preset()->step_hz/1000), off > 0 ? "higher" : "lower");
@@ -437,7 +459,7 @@ static int16_t band_y(float swr)
 static void band(bool fresh)
 {
   enum { TOP = 58, H = 91 };
-  static const plot_t p = {TOP, H, 7, {0,15,30,45,60,75,90}, -1, -1, true, false, {C_LIME, C_CYAN}};
+  static const plot_t p = {TOP, H, 7, {0,15,30,45,60,75,90}, -1, -1, true, false, false, {C_LIME, C_CYAN}};
   static const char *const ticks[] = {"10","5","3","2","1.5","1.2","1"};
   char t[48], w[12];
   float swr = field_swr(s->frame[s->cursor]);
@@ -510,7 +532,7 @@ static uint32_t feature(const float a[][2], int profile)
 static void rx(bool fresh)
 {
   enum { TOP = 58, H = 91 };
-  static const plot_t p = {TOP, H, 5, {0,22,45,68,90}, -1, -1, false, true, {C_LIME, C_CYAN}};
+  static const plot_t p = {TOP, H, 5, {0,22,45,68,90}, -1, -1, false, true, false, {C_LIME, C_CYAN}};
   char t[44];
   float r = 0, x = 0;
   bool ok = field_impedance(s->frame[s->cursor], &r, &x);
@@ -616,7 +638,7 @@ static void fmt_rl(char *t, int n, float rl)
 static void rl(bool fresh)
 {
   enum { TOP = 92, H = 85 };           // 0 dB at the top, 30 dB at the bottom: a dip is a match
-  static const plot_t p = {TOP, H, 4, {0,28,56,84}, -1, -1, true, false, {C_LIME, C_CYAN}};
+  static const plot_t p = {TOP, H, 4, {0,28,56,84}, -1, -1, true, false, false, {C_LIME, C_CYAN}};
   char t[44], w[12];
   const float *g = s->frame[s->cursor];
   float swr = field_swr(g), loss = rloss(g);
@@ -726,7 +748,7 @@ static void scan_row(int id)
   uint16_t bg = focus ? C_TEXT : C_KEY;
   char t[16], v[8];
   gfx_round(4, y, 312, 38, bg, C_BG);
-  gfx_text(14, y+10, field_bands[b].label, F_M, focus ? C_BG : C_TEXT, bg);
+  gfx_text(14, y+10, band_at(b)->label, F_M, focus ? C_BG : C_TEXT, bg);
   if (!s->scan_swr[b]) {
     gfx_text(306-gfx_width("No reading",F_M), y+10, "No reading", F_M, focus ? C_BG : C_MUTED, bg);
     return;
@@ -738,7 +760,7 @@ static void scan_row(int id)
   plot_printf(t, sizeof t, "%s%s", s->scan_at[b] & 128 ? "~" : "", v);
   gfx_text(72, y+5, t, F_L, fg, bg);
   // A lowest point on the band edge means the dip itself lies outside.
-  uint32_t f = field_bands[b].start_hz+at*field_bands[b].step_hz;
+  uint32_t f = band_at(b)->start_hz+at*band_at(b)->step_hz;
   plot_printf(t, sizeof t, "%s%u.%03u", at == 10 ? "<" : at == 90 ? ">" : "", f/1000000, (f/1000)%1000);
   gfx_text(152, y+10, t, F_M, focus ? C_BG : C_MUTED, bg);
   gfx_text(306-gfx_width(words[kind],F_M), y+10, words[kind], F_M, fg, bg);
@@ -747,7 +769,7 @@ static void scan_row(int id)
 static void scan_progress(void)
 {
   char t[32];
-  plot_printf(t, sizeof t, "%s", field_bands[s->count].label);
+  plot_printf(t, sizeof t, "%s", band_at(s->count)->label);
   gfx_field(12, 52, 200, ALIGN_LEFT, t, F_L, C_LIME, C_BG);
   plot_printf(t, sizeof t, "%u / %u", s->count+1, FIELD_BAND_COUNT);
   gfx_field(228, 5, 80, ALIGN_RIGHT, t, F_M, C_MUTED, C_BG);
@@ -755,13 +777,86 @@ static void scan_progress(void)
   if (s->count) ili9341_fill(12, 100, 296*s->count/FIELD_BAND_COUNT, 6, C_LIME);
 }
 
+// ---------------------------------------------------------- cable test
+// Distance to the strongest reflection, which is the end of the cable or a
+// break, and to the first clear reflection before it.
+
+static int velocity(void)
+{
+  int v = field_prefs()->vf;
+  return v >= 50 && v <= 99 ? v : 66;
+}
+
+static void cable_page(bool fresh)
+{
+  enum { TOP = 92, H = 85 };
+  static const uint16_t scales[] = {500, 1000, 2000, 5000, 10000};
+  static const plot_t p = {TOP, H, 3, {0,42,84}, -1, -1, true, false, true, {C_LIME, C_CYAN}};
+  const field_cable_t *c = &s->pipe;
+  float unit = field_cable_cm(velocity());
+  char t[44];
+  if (fresh) {
+    title("Cable", 0);
+    tick(TOP, "1"); tick(TOP+42, ".5"); tick(TOP+84, "0");
+  }
+  bool bad = s->failed;
+  gfx_field(190, 4, 124, ALIGN_RIGHT, bad ? "NO SIGNAL" : s->cal ? "LIVE" : "UNCAL", F_M,
+            bad ? C_CORAL : s->cal ? C_LIME : C_AMBER, C_BG);
+  bool found = c->kind >= FIELD_CABLE_OPEN;
+  int cm = (int)(c->end*unit+0.5f), fault = c->fault < 0 ? -1 : (int)(c->fault*unit+0.5f);
+  uint16_t color = C_AMBER;
+  if (found) plot_printf(t, sizeof t, "%d", cm);
+  else plot_printf(t, sizeof t, "__");
+  int w = gfx_width(t, F_XL);
+  gfx_field(8, 28, 150, ALIGN_LEFT, t, F_XL, fault >= 0 ? C_TEXT : C_LIME, C_BG);
+  gfx_text(8+w+6, 39, "cm", F_L, C_TEXT, C_BG);
+  // Without calibration the phase does not tell an open from a short.
+  bool sure = found && s->cal;
+  gfx_field(206, 34, 106, ALIGN_RIGHT, !sure || c->kind == FIELD_CABLE_PARTIAL ? "" :
+            c->kind == FIELD_CABLE_OPEN ? "Open" : "Short", F_L, C_TEXT, C_BG);
+
+  if (bad) plot_printf(t, sizeof t, "No valid reading");
+  else if (!c->kind) { plot_printf(t, sizeof t, "Measuring..."); color = C_MUTED; }
+  else if (!found) plot_printf(t, sizeof t, "No reflection. Leave the far end open.");
+  else if (fault >= 0) { plot_printf(t, sizeof t, "Problem at %d cm, before the end", fault); color = C_CORAL; }
+  else if (!s->cal) plot_printf(t, sizeof t, "Uncalibrated, rough reading");
+  else {
+    plot_printf(t, sizeof t, cm < 3 ? "Nothing connected" :
+                c->kind == FIELD_CABLE_OPEN ? "End of the cable, or a break" :
+                c->kind == FIELD_CABLE_SHORT ? "Shorted end, or a short circuit" :
+                "Partial reflection: load or damage");
+    color = C_TEXT;
+  }
+  sentence(68, ALIGN_LEFT, t, color);
+  if (bad || !c->kind) return;
+
+  // The shortest scale that leaves room after the end.
+  int k = 0;
+  while (k < 4 && cm*5 > scales[k]*4) ++k;
+  int full = scales[k];
+  for (int i = 0; i < FIELD_POINTS; ++i) {
+    float bin = i*full/(100*unit);
+    s->ys[0][i] = bin > FIELD_CABLE_BINS ? NO_Y : clamp_y((1-field_cable_at(s->wave, bin, NULL))*((H-1)*16));
+  }
+  plot_t q = p;
+  s->best = cm*100/full > 100 ? 100 : cm*100/full;
+  if (fault >= 0) q.mark = fault*100/full;
+  plot(&q);
+  gfx_text(xpos(0), TOP+H+3, "0", F_S, C_BLUE, C_BG);
+  plot_printf(t, sizeof t, "%d", full/2);
+  gfx_field(xpos(50)-20, TOP+H+3, 40, ALIGN_CENTER, t, F_S, C_BLUE, C_BG);
+  plot_printf(t, sizeof t, "%d cm", full);
+  gfx_field(250, TOP+H+3, 62, ALIGN_RIGHT, t, F_S, C_BLUE, C_BG);
+}
+
 static int buttons(void)
 {
   switch (s->page) {
-  case MENU: return 6;
+  case MENU: return 7;
+  case CABLE: return 3;
   case BANDS: return GROUPS+1;
   case BANDSEL: return group_size(s->group)+1;
-  case SYSTEM: return 5;
+  case SYSTEM: return 6;
   case PROFILES: return 4;
   case LENGTH: return 12;
   case SCANNED: return scan_rows()+3;
@@ -811,12 +906,13 @@ static void controls(void)
   char t[32];
   switch (s->page) {
   case MENU:
-    tile(0,6,I_BAND,"Band",C_TEXT,false);
-    tile(1,6,I_SCAN,"Scan",C_TEXT,false);
-    tile(2,6,I_CAL,"Calibrate",s->cal?C_TEXT:C_AMBER,false);
-    tile(3,6,I_WIRE,"Wire helper",C_TEXT,false);
-    tile(4,6,I_SYSTEM,"System",C_TEXT,false);
-    tile(5,6,I_BACK,"Back",C_MUTED,false);
+    tile(0,7,I_BAND,"Band",C_TEXT,false);
+    tile(1,7,I_SCAN,"Scan",C_TEXT,false);
+    tile(2,7,I_CAL,"Calibrate",s->cal?C_TEXT:C_AMBER,false);
+    tile(3,7,I_WIRE,"Wire",C_TEXT,false);
+    tile(4,7,I_CABLE,"Cable",C_TEXT,false);
+    tile(5,7,I_SYSTEM,"System",C_TEXT,false);
+    tile(6,7,I_BACK,"Back",C_MUTED,true);
     break;
   case BANDS:
     for (int i=0;i<=GROUPS;++i) group_tile(i);
@@ -830,7 +926,16 @@ static void controls(void)
     tile(1,6,I_LIMIT,t,C_TEXT,false);
     tile(2,6,I_UPDATE,s->step?"Tap again":"Update",s->step?C_AMBER:C_TEXT,false);
     tile(3,6,I_PC,"PC control",C_TEXT,false);
-    tile(4,6,I_BACK,"Back",C_MUTED,true);
+    {
+      const field_band_t *b=band_at(FIELD_UHF);
+      plot_printf(t,sizeof t,"%u_%u MHz",(b->start_hz+10*b->step_hz)/1000000,(b->start_hz+90*b->step_hz)/1000000);
+    }
+    tile(4,6,I_BAND,t,C_TEXT,false);
+    tile(5,6,I_BACK,"Back",C_MUTED,false);
+    break;
+  case CABLE:
+    plot_printf(t,sizeof t,"VF 0.%u",velocity());
+    { const char *const labels[]={"Back",t,"Calibrate"}; bar(3,labels,s->cal?-1:2); }
     break;
   case SCAN: bar1("Cancel"); break;
   case SCANNED: {
@@ -881,14 +986,14 @@ static void render(void)
   case STANDARDS: {
     static const char *const names[]={"OPEN","SHORT",("LOAD 50 " G_OHM)};
     plot_printf(text,sizeof text,"%u / 3",s->step+1);
-    title("Calibrate all bands",text);
+    title(s->cable?"Calibrate cable test":"Calibrate all bands",text);
     for (int i=0;i<3;++i)
       ili9341_fill(12+100*i,33,96,4,i<s->step?C_CYAN:i==s->step?C_LIME:C_KEY);
     gfx_text(12,52,names[s->step],F_L,C_LIME,C_BG);
-    say(90,"Fit it at the antenna end",C_TEXT);
-    say(114,"of the feed cable.",C_TEXT);
+    say(90,s->cable?"Fit it where the cable will be":"Fit it at the antenna end",C_TEXT);
+    say(114,s->cable?"connected.":"of the feed cable.",C_TEXT);
     if (s->failed) say(150,"That did not work. Start again.",C_CORAL);
-    else if (!s->step) say(150,"Replaces every band's calibration.",C_MUTED);
+    else if (!s->step && !s->cable) say(150,"Replaces every band's calibration.",C_MUTED);
     break;
   }
   case CONNECT:
@@ -969,6 +1074,7 @@ static void render(void)
     plot_printf(text,sizeof text,"%u / %u",s->step+1,SCAN_PAGES);
     title("Lowest SWR per band",text);
     break;
+  case CABLE: cable_page(true); break;
   case REJECT:
     title("Wire helper",0);
     say(44,s->cal?"Put the target inside the band":"Calibrate this band first.",C_TEXT);
@@ -996,12 +1102,22 @@ static void show(enum page page)
 }
 
 // Fresh readings only. Nothing measured before a change may be shown or pinned.
-static void golive(void)
+static void fresh_start(void)
 {
   s->valid=s->failed=s->stable_edge=s->stale=false;
-  s->repeats=s->spots=0;
+  s->repeats=s->spots=s->fine=0;
+  s->near_hz=0;
   s->running=true;
   memset(&s->history,0,sizeof s->history);
+}
+
+static void golive(void)
+{
+  if (s->cable) {                      // give the sweep back to the band in use
+    s->cable=false;
+    s->cal=field_select_grid(preset(),s->band);
+  }
+  fresh_start();
   show(s->view);
 }
 
@@ -1015,6 +1131,23 @@ static void enter_band(int id)
   s->cursor=s->target=p->cursor[id]<=100?p->cursor[id]:FIELD_CENTER;
   s->cal=field_select_grid(preset(),id);
   s->raw=!s->cal && (p->skip>>id & 1);
+}
+
+static void start_cable(void)
+{
+  s->cable=true;
+  s->valid=s->failed=false;            // the band sweep in frame is overwritten
+  s->pipe=(field_cable_t){0};
+  s->cal=field_select_grid(&field_cable_grid,FIELD_CABLE_SLOT);
+  show(CABLE);
+}
+
+static void set_velocity(int v)
+{
+  field_prefs()->vf=v<50?50:v>99?99:v;
+  settle();
+  cable_page(false);
+  controls();
 }
 
 void field_open(void)
@@ -1050,7 +1183,7 @@ void field_close(void)
 
 bool field_running(void)
 {
-  if (s->page==SCAN) return true;
+  if (s->page==SCAN || s->page==CABLE) return true;
   if (!usable()) return false;
   return (live() && s->running) || s->page==SAMPLING || s->page==ACQUIRE;
 }
@@ -1058,6 +1191,11 @@ bool field_running(void)
 int field_spot(void)
 {
   return s->page==METER && s->running && usable() ? s->cursor : -1;
+}
+
+int field_fine(void)
+{
+  return s->fine && live() && s->page!=METER ? s->fine-1 : -1;
 }
 
 static void wire_frame(const float a[][2])
@@ -1091,7 +1229,7 @@ static void wire_frame(const float a[][2])
 // using each band's own calibration where there is one.
 static void scan_select(int b)
 {
-  s->scan_at[b]=field_select_grid(&field_bands[b],b)?0:128;
+  s->scan_at[b]=field_select_grid(band_at(b),b)?0:128;
 }
 
 static void start_scan(void)
@@ -1145,6 +1283,13 @@ void field_complete(const float a[][2])
 {
   if (!field_active || !field_running()) return;
   if (s->page==SCAN) { scan_frame(a); return; }
+  if (s->page==CABLE) {
+    s->failed=!field_cable_window(a,s->wave);
+    if (s->failed) s->pipe.kind=FIELD_CABLE_NONE;
+    else field_cable_find(s->wave,s->ys[1],&s->pipe);
+    cable_page(false);
+    return;
+  }
   if (s->cal && !field_grid_ok(preset())) {
     s->cal=false;
     show(s->view);
@@ -1194,6 +1339,14 @@ void field_complete(const float a[][2])
     view(false);
     return;
   }
+  int first=field_fine();
+  s->fine=0;
+  if (first>=0) {
+    int i;
+    s->near_hz=field_best(a,0,100,&s->near_swr,&i) ? hz(first)+i*(preset()->step_hz/FIELD_FINE) : 0;
+    view(false);
+    return;
+  }
   s->valid=field_analyze(a,10,90,&s->summary);
   s->failed=!s->valid;
   if (s->valid) {
@@ -1204,10 +1357,13 @@ void field_complete(const float a[][2])
     for (int i=1;i<FIELD_POINTS;++i)
       if (a[i][0]*a[i][0]+a[i][1]*a[i][1] < a[s->best][0]*a[s->best][0]+a[s->best][1]*a[s->best][1])
         s->best=i;
+    if (preset()->step_hz>=1000000)
+      s->fine=1+(s->best<5?0:s->best>95?90:s->best-5);
     reading(field_swr(a[s->compare?s->target:s->cursor]));
   } else {
     memset(&s->history,0,sizeof s->history);
     s->repeats=0;
+    s->near_hz=0;
   }
   view(false);
 }
@@ -1305,9 +1461,19 @@ static void activate(int id)
     else if (id==3) {
       if (!s->cal || !s->valid || s->cursor<10 || s->cursor>90) show(REJECT);
       else show(PROFILES);
-    } else if (id==4) { s->step=0; show(SYSTEM); }
+    } else if (id==4) start_cable();
+    else if (id==5) { s->step=0; show(SYSTEM); }
     else show(s->view);
     break;
+  case CABLE: {
+    static const uint8_t common[]={66,70,80,83,85,88};
+    if (!id) { golive(); return; }
+    if (id==2) { start_cal(); return; }
+    int k=0;
+    while (k<6 && common[k]<=velocity()) ++k;
+    set_velocity(common[k%6]);
+    break;
+  }
   case SCAN:
     end_scan();
     golive();
@@ -1353,9 +1519,29 @@ static void activate(int id)
       s->step=1;
       controls();
     } else if (id==3) field_close();
-    else show(MENU);
+    else if (id==4) {
+      // Another range has its own grid. A saved calibration of the previous
+      // one stays in flash until the next calibration.
+      field_prefs_t *p=field_prefs();
+      p->uhf=(p->uhf+1)%FIELD_UHF_RANGES;
+      p->cursor[FIELD_UHF]=FIELD_CENTER;
+      p->skip&=~(1<<FIELD_UHF);
+      save_now();
+      if (s->band==FIELD_UHF) {
+        enter_band(FIELD_UHF);
+        fresh_start();
+      }
+      controls();
+    } else show(MENU);
     break;
   case STANDARDS:
+    if (s->cable) {
+      s->failed=id && !field_capture_band(&field_cable_grid,FIELD_CABLE_SLOT,s->step);
+      if (!id || (!s->failed && s->step==2)) { start_cable(); return; }
+      s->step=s->failed?0:s->step+1;
+      show(STANDARDS);
+      return;
+    }
     if (!id) {
       // Give back the saved calibration that the first capture replaced.
       if (s->step || s->failed) s->cal=field_select_grid(preset(),s->band);
@@ -1367,9 +1553,9 @@ static void activate(int id)
     s->failed=false;
     for (int b=0;b<FIELD_BAND_COUNT && !s->failed;++b) {
       char text[32];
-      plot_printf(text,sizeof text,"Measuring %s   %d / %d",field_bands[b].label,b+1,FIELD_BAND_COUNT);
+      plot_printf(text,sizeof text,"Measuring %s   %d / %d",band_at(b)->label,b+1,FIELD_BAND_COUNT);
       gfx_field(12,150,300,ALIGN_LEFT,text,F_M,C_LIME,C_BG);
-      s->failed=!field_capture_band(&field_bands[b],b,s->step);
+      s->failed=!field_capture_band(band_at(b),b,s->step);
     }
     if (s->failed) {
       field_cancel_cal();
@@ -1464,7 +1650,7 @@ void field_touch(int x, int y)
   case MENU: case SYSTEM: case PROFILES:
     if (y>=30) {
       int id=2*((y-30)/(tile_h(n)+4))+x/160;
-      if (s->page==SYSTEM && id>4) id=4;       // Back takes the whole last row
+      if (s->page==MENU && id>6) id=6;         // Back takes the whole last row
       if (id<n) activate(id);
     }
     break;
@@ -1494,8 +1680,8 @@ void field_describe(char *t, int n)
   static const char *const names[] = {"Tune", "Band", "R,X", "Meter", "Return loss",
     "Menu", "Bands", "Band select", "System", "Standards", "Connect", "Sampling",
     "Calibration result", "Wire profiles", "Wire length", "Wire setup", "Wire trial",
-    "Wire result", "Wire rejected", "USB control", "Band scan", "Scan list"};
-  _Static_assert(sizeof names / sizeof names[0] == SCANNED+1, "one name per page");
+    "Wire result", "Wire rejected", "USB control", "Band scan", "Scan list", "Cable test"};
+  _Static_assert(sizeof names / sizeof names[0] == CABLE+1, "one name per page");
   if (!s) { plot_printf(t, n, "not started"); return; }
   plot_printf(t, n, "%s, %s, %s", s->page < sizeof names / sizeof names[0] ? names[s->page] : "?",
               preset()->label, s->cal ? "calibrated" : s->raw ? "uncalibrated by choice" : "not calibrated");
@@ -1514,6 +1700,10 @@ void field_lever(int direction)
       s->focus=-1;
       live_keys();
     } else show(MENU);
+    return;
+  }
+  if (s->page==CABLE && s->focus<0 && direction) {
+    set_velocity(velocity()+direction);
     return;
   }
   if (live() && s->focus<0 && direction) {

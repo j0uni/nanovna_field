@@ -27,12 +27,18 @@ typedef struct {
   uint8_t tag, band, tight, view;      // tight selects the SWR 1.5 limit
   uint16_t skip;                       // bit per band: used without calibration by choice
   uint8_t cursor[FIELD_BAND_COUNT];    // operating frequency per band, as a sample index
+  // Added later in bytes that older versions left zero, so zero is the default.
+  uint8_t uhf;                         // range in the 70 cm slot
+  uint8_t vf;                          // cable velocity factor in percent
 } field_prefs_t;
 
 // The instrument display owns this state. Keep a completed CH0 frame so an
 // interrupted sweep cannot change Hold, the pinned reference or USB data.
 typedef struct {
-  float frame[FIELD_POINTS][2];
+  union {
+    float frame[FIELD_POINTS][2];
+    int16_t wave[FIELD_POINTS][2];     // cable test: windowed sweep, while valid is false
+  };
   int16_t ys[2][FIELD_POINTS];         // chart rows in 1/16 px, per trace
   uint16_t ref[FIELD_POINTS];          // pinned sweep A as SWR x 100, 0 if absent
   field_summary_t summary;
@@ -42,13 +48,17 @@ typedef struct {
   field_wire_result_t baseline, result;
   float reference, recent[3], spot[2];
   field_cal_effect_t effect;
+  field_cable_t pipe;                  // cable test result
   uint32_t generation;
+  uint32_t near_hz;                    // lowest SWR found by the close sweep, 0 = none
+  float near_swr;
   uint16_t scan_swr[FIELD_BAND_COUNT]; // band scan: lowest in-band SWR x 100, 0 = no reading
   uint8_t scan_at[FIELD_BAND_COUNT];   // its sample index; bit 7 = measured without calibration
   uint8_t order[FIELD_BAND_COUNT];     // bands by rising scan_swr
   int8_t focus;
   uint8_t page, view, shown, band, group, cursor, target, best, step, count, repeats, spots;
-  bool running, valid, cal, raw, stable_edge, compare, failed, second, stale;
+  uint8_t fine;                        // 1 + first coarse sample of a pending close sweep, or 0
+  bool running, valid, cal, raw, stable_edge, compare, failed, second, stale, cable;
 } field_state_t;
 
 // True while the instrument display owns the sweep. False under USB control.
@@ -57,6 +67,7 @@ void field_open(void);                 // start or resume the instrument display
 void field_close(void);                // hand the sweep to USB and say so on screen
 bool field_running(void);
 int field_spot(void);                  // sample index for single-frequency acquisition, or -1
+int field_fine(void);                  // first coarse sample of a close sweep, or -1
 void field_complete(const float samples[][2]);
 void field_idle(void);                 // call often: saves changed settings once they settle
 void field_touch(int x, int y);

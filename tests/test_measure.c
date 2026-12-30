@@ -33,6 +33,116 @@ static void check_bands(void)
   assert(strcmp(field_bands[5].label, "20 m") == 0);
 }
 
+static void check_ranges(void)
+{
+  static const uint32_t edges[FIELD_UHF_RANGES-1][2] = {
+    {435000000, 438000000}, {400000000, 406000000}, {400000000, 480000000}
+  };
+  for (int i = 0; i < FIELD_UHF_RANGES-1; i++)
+    for (int j = 0; j < 2; j++)
+      assert(field_uhf[i].start_hz + (j ? 90 : 10) * field_uhf[i].step_hz == edges[i][j]);
+  assert(strcmp(field_bands[FIELD_UHF].label, "70 cm") == 0);
+  assert(field_cable_grid.start_hz == 1000000 && field_cable_grid.step_hz == 1000000);
+}
+
+// A 50 ohm cable measured on the cable grid. One-way loss grows with the root
+// of frequency and brings its own phase, as skin effect does.
+static float line[FIELD_POINTS][2];
+static void add_reflection(double cm, double vf, double rho, double db100)
+{
+  for (int i = 0; i < FIELD_POINTS; i++) {
+    double f = field_cable_grid.start_hz + (double)i * field_cable_grid.step_hz;
+    double np = 2 * db100 / 8.685889638 * cm / 10000 * sqrt(f / 1e8);
+    double ph = -2 * M_PI * f * 2 * cm / (vf * 29979245800.0) - np;
+    line[i][0] += rho * exp(-np) * cos(ph);
+    line[i][1] += rho * exp(-np) * sin(ph);
+  }
+}
+
+static field_cable_t cable(void)
+{
+  static int16_t wave[FIELD_POINTS][2], scratch[FIELD_POINTS];
+  field_cable_t c;
+  assert(field_cable_window(line, wave));
+  field_cable_find(wave, scratch, &c);
+  memset(line, 0, sizeof line);
+  return c;
+}
+
+static void check_cable(void)
+{
+  for (int i = -900; i <= 900; i++) {
+    float c, s;
+    field_turn(i / 300.0f, &c, &s);
+    assert(fabs(c - cos(2*M_PI*i/300)) < 3e-6 && fabs(s - sin(2*M_PI*i/300)) < 3e-6);
+  }
+  // Lossless lengths to the centimetre, both ends, three velocity factors.
+  static const int vfs[] = {66, 85, 50};
+  double worst = 0;
+  for (int v = 0; v < 3; v++)
+    for (int cm = 0; cm <= 7000; cm += cm < 300 ? 7 : 331)
+      for (int k = -1; k <= 1; k += 2) {
+        add_reflection(cm, vfs[v] * 0.01, k, 0);
+        field_cable_t c = cable();
+        double e = fabs(c.end * field_cable_cm(vfs[v]) - cm);
+        if (e > worst) worst = e;
+        assert(e < 1 && c.fault < 0 && c.level > 0.99f);
+        assert(c.kind == (k > 0 ? FIELD_CABLE_OPEN : FIELD_CABLE_SHORT));
+      }
+  printf("cable: lossless error at most %.2f cm\n", worst);
+  // RG-58 like loss, 16 dB per 100 m at 100 MHz.
+  static const int lengths[] = {50, 500, 1500, 3000, 5000};
+  for (int i = 0; i < 5; i++) {
+    add_reflection(lengths[i], 0.66, 1, 16);
+    field_cable_t c = cable();
+    double cm = c.end * field_cable_cm(66);
+    printf("cable: %d cm of lossy cable reads %.1f cm, %.0f %% back\n", lengths[i], cm, c.level * 100);
+    assert(fabs(cm - lengths[i]) < 1 + 0.01 * lengths[i]);
+    assert(c.kind == FIELD_CABLE_OPEN && c.fault < 0);
+  }
+  // Partial damage at 8 m on a 25 m cable, and its own echo from 16 m.
+  add_reflection(800, 0.66, 0.25, 5);
+  add_reflection(2500, 0.66, 0.93, 5);
+  add_reflection(1600, 0.66, -0.01, 5);
+  field_cable_t c = cable();
+  assert(fabs(c.fault * field_cable_cm(66) - 800) < 12);
+  assert(fabs(c.end * field_cable_cm(66) - 2500) < 25);
+  // A connector that reflects 3 % is not a problem. A matched load ends nothing.
+  add_reflection(800, 0.66, 0.03, 0);
+  add_reflection(2500, 0.66, 1, 0);
+  assert(cable().fault < 0);
+  add_reflection(2500, 0.66, 0.02, 0);
+  assert(cable().kind == FIELD_CABLE_WEAK);
+  int16_t wave[FIELD_POINTS][2];
+  line[40][1] = NAN;
+  assert(!field_cable_window(line, wave));
+  line[40][1] = 3;
+  assert(!field_cable_window(line, wave));
+  line[40][1] = 0;
+}
+
+// Error terms seen through 10 m of cable turn 36 degrees per 1 MHz step.
+static void check_between(void)
+{
+  double worst = 0;
+  for (int i = 0; i < FIELD_POINTS; i++) {
+    line[i][0] = (float)(0.8 * cos(0.634 * i));
+    line[i][1] = (float)(0.8 * sin(0.634 * i));
+  }
+  for (int first = 0; first <= 90; first += 5)
+    for (int i = 0; i < FIELD_POINTS; i++) {
+      float v[2];
+      double at = 0.634 * (first + i * 0.1);
+      field_between(line, first, i, v);
+      double e = hypot(v[0] - 0.8 * cos(at), v[1] - 0.8 * sin(at));
+      if (first && first < 90 && e > worst) worst = e;
+      assert(e < 0.02);
+      if (i % 10 == 0) assert(fabs(v[0] - line[first + i/10][0]) < 1e-5);
+    }
+  printf("close sweep: error terms within %.4f of 0.8 through 10 m of cable\n", worst);
+  memset(line, 0, sizeof line);
+}
+
 static void check_conversion(void)
 {
   // Independent double precision reference from known series loads.
@@ -176,6 +286,9 @@ int main(void)
 {
   check_scan();
   check_bands();
+  check_ranges();
+  check_cable();
+  check_between();
   check_conversion();
   check_y();
   check_sweep();
