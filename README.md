@@ -267,7 +267,7 @@ Fonts and icons are generated tables that are checked in. Regenerating them need
 |---|---|
 | Flash (H11) | 95,452 / 98,304 bytes |
 | SRAM (H11) | 200 bytes left in the heap region; instrument state 1,820 bytes |
-| Cable test and 70 cm ranges (after H11, 30 December 2026) | In the source, not in the browser installer's image. Host tests and sanitizers pass. An earlier build (H12) boots and measures on one NanoVNA-H; the cable test, the ranges and the safer calibration have not been checked on a device. Flash 94,740 bytes, 180 bytes left in the heap region, state 1,844 bytes. In a simulation, lengths are within 1 cm without loss and read about 0.5 % long with RG-58 loss, at the exact VF |
+| Cable test and 70 cm ranges (after H11, 30 December 2026) | In the source, not in the browser installer's image. Host tests and sanitizers pass. H15 boots and measures on one NanoVNA-H, with a steady reference signal over 390–490 MHz; a full calibration and the cable test have not been checked on a device. Flash 95,104 bytes, 180 bytes left in the heap region, state 1,844 bytes. In a simulation, lengths are within 1 cm without loss and read about 0.5 % long with RG-58 loss, at the exact VF |
 | Stack | Deepest display call chain about 650 of 960 bytes by `-fstack-usage` (worked out for H7; the largest frames have not grown since). Estimate, not measured on the device |
 | Host tests and sanitizers | Pass |
 | Hardware, Field-20261212-H5 on one NanoVNA-H | Written by DFU and verified by read-back. Boots to "Not calibrated" on 20 m with Menu / Skip / Calibrate, answers USB queries without leaving the display. Earlier builds on the same device: touch works, a saved calibration is restored at power-on |

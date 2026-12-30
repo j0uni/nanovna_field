@@ -195,7 +195,7 @@ static void first_use(void) {
   has("SHORT");
   bad_standard=true;
   next();
-  has("That did not work");
+  has("160 m did not work. Start again.");
   has("1 / 3");
   assert(!exact);
   bad_standard=false;
@@ -401,7 +401,7 @@ static void navigation(void) {
   assert(workspace.cal && exact && field_running());
   key4(0); menu(2); yes(); next();
   bad_standard=true; next(); bad_standard=false;
-  has("That did not work"); has("1 / 3");
+  has("160 m did not work. Start again."); has("1 / 3");
   assert(workspace.cal && exact);
   back();
   assert(workspace.cal && exact && field_running());
@@ -410,7 +410,7 @@ static void navigation(void) {
   key4(0); menu(2); yes();
   save_fails=true;                 // a slot that does not read back is a failed run
   calibrate();
-  has("That did not work");
+  has("160 m did not work. Start again.");
   has("1 / 3");
   assert(!workspace.cal);
   save_fails=false;

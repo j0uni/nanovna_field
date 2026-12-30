@@ -362,10 +362,10 @@ si5351_set_frequency(int channel, uint32_t freq, uint8_t drive_strength)
  *  +-----------------------------------------------------------------------------------------------------------------------+
  *  |            Direct mode  x1 :  x1              |           x3 : x5         |    x5-x7    |    x7-x9     |    x9-x11    |
  *  +-----------------------------------------------------------------------------------------------------------------------+
- *  | 50kHz - 100MHz  | 100 - 150MHz | 150 - 300MHz |  300-450MHz  | 450-900MHz | 900-1500MHz | 1500-2100MHz | 2100-2700MHz |
+ *  | 50kHz - 100MHz  | 100 - 150MHz | 150 - 300MHz |  300-510MHz  | 510-900MHz | 900-1500MHz | 1500-2100MHz | 2100-2700MHz |
  *  +-----------------------------------------------------------------------------------------------------------------------+
- *  |              f = 50kHz-300MHz                 | f=100-150    | f=150-300  | f=150-300   | f=214-300    | f=233-300    |
- *  |             of = 50kHz-300MHz                 |of= 60- 90    |of= 90-180  |of=128-215   |of=166-234    |of=190-246    |
+ *  |              f = 50kHz-300MHz                 | f=100-170    | f=170-300  | f=150-300   | f=214-300    | f=233-300    |
+ *  |             of = 50kHz-300MHz                 |of= 60-102    |of=102-180  |of=128-215   |of=166-234    |of=190-246    |
  *  +-----------------------------------------------------------------------------------------------------------------------+
  */
 static inline uint8_t
@@ -422,6 +422,11 @@ si5351_set_frequency(uint32_t freq, uint8_t drive_strength)
     ofreq<<= 3;
   }
   band = si5351_get_band(freq / mul);
+  // On the third harmonic CLK0 runs at a fifth of the frequency. With fdiv = 4
+  // its PLL would be at 360 MHz from 450 MHz up, where it does not lock (seen
+  // as a missing reference at 450-464 MHz). fdiv = 6 keeps both PLLs in range.
+  if (mul == 3 && band == 3 && freq < 510000000U)
+    band = 2;
   switch (band) {
     case 1:
       // Setup CH0 and CH1 constant PLLA freq at band change, and set CH2 freq =

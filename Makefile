@@ -6,8 +6,9 @@ OUT ?= build/host
 ARM_BIN ?= $(HOME)/.platformio/packages/toolchain-gccarmnoneeabi/bin
 
 .PHONY: test firmware sanitize previews flasher flasher-serve flasher-standalone
-test: $(OUT)/calibration $(OUT)/dsp $(OUT)/measure $(OUT)/wire $(OUT)/screen
+test: $(OUT)/calibration $(OUT)/dsp $(OUT)/measure $(OUT)/wire $(OUT)/screen $(OUT)/synth
 	$(OUT)/calibration
+	$(OUT)/synth
 	$(OUT)/dsp
 	$(OUT)/measure
 	$(OUT)/wire
@@ -19,10 +20,16 @@ $(OUT):
 
 # Compile the original board calibration routines without linking the RTOS.
 # Extract by symbol boundaries so there is no second copy of the equations.
-$(OUT)/calibration: tests/test_calibration.c tests/calibration.awk firmware/main.c firmware/nanovna.h firmware/field_reflection.h firmware/field_screen.h firmware/field_measure.c Makefile | $(OUT)
+$(OUT)/calibration: tests/test_calibration.c tests/calibration.awk firmware/main.c firmware/flash.c firmware/nanovna.h firmware/field_reflection.h firmware/field_screen.h firmware/field_measure.c Makefile | $(OUT)
 	sed -n '/^#define VNA_PI /,/^#define ETERM_EX /p; /^#define REDRAW_CAL_STATUS /p; /^#define DOMAIN_MODE /p; /^#define FREQ_MODE_CENTER_SPAN /p' firmware/nanovna.h > $(OUT)/cal_defs.inc
 	awk -f tests/calibration.awk firmware/main.c > $(OUT)/cal_code.inc
+	awk '/^(static int flash_wait|void flash_program_half_word|void flash_unlock)/ { on=1 } on { sub(/uint32_t address/, "uintptr_t address"); print } /^}/ { on=0 }' firmware/flash.c > $(OUT)/flash_code.inc
 	$(HOSTCC) $(TESTFLAGS) -fno-strict-aliasing -I$(OUT) $< firmware/field_measure.c -lm -o $@
+
+# The frequency plan of the real synthesizer driver.
+$(OUT)/synth: tests/test_synth.c firmware/si5351.c firmware/field_measure.c firmware/field_measure.h Makefile | $(OUT)
+	awk '/^si5351_get_band\(/ { print "static uint8_t"; on=1 } /^si5351_set_frequency\(uint32_t/ { print "static int"; on=1 } on { print } /^}/ { on=0 }' firmware/si5351.c > $(OUT)/synth_code.inc
+	$(HOSTCC) $(TESTFLAGS) -I$(OUT) $< firmware/field_measure.c -lm -o $@
 
 $(OUT)/dsp: tests/test_dsp.c firmware/dsp.c | $(OUT)
 	$(HOSTCC) $(TESTFLAGS) -DFIELD_HOST $^ -lm -o $@

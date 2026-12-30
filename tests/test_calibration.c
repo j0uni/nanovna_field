@@ -36,9 +36,25 @@ static uint16_t pages[FIELD_SLOTS][1024];
 static unsigned erases;
 static bool duplicate, weak, write_fails, loud;
 #define FIELD_RECORD(slot) ((const field_record_t *)pages[(slot)<10?(slot)+5:14-(slot)])   // one page each, as on the board
-#define FIELD_RECORD_ERASE(slot) (memset((void *)FIELD_RECORD(slot),0xff,sizeof pages[0]), ++erases)
+// The flash controller: locked after power-on, and it ignores writes until the
+// real driver has given the key. The driver itself comes from flash.c.
+enum { FLASH_CR_LOCK=0x80, FLASH_CR_PG=1, FLASH_CR_PER=2, FLASH_CR_STRT=0x40,
+       FLASH_SR_BSY=1, FLASH_SR_PGERR=4, FLASH_SR_WRPERR=16, FLASH_SR_EOP=32 };
+static struct { uint32_t KEYR, SR, CR, AR; } registers={.CR=FLASH_CR_LOCK};
+#define __IO volatile
+#define FLASH (&registers)
+#include "flash_code.inc"
+static void locked_put(uint16_t *at, uint16_t half, uint16_t worn)
+{
+  uint16_t old=*at;
+  registers.KEYR=0;
+  flash_program_half_word((uintptr_t)at,half);
+  if (registers.KEYR==0xCDEF89AB) registers.CR&=~FLASH_CR_LOCK;
+  *at=registers.CR & FLASH_CR_LOCK ? old : old & half & worn;
+}
+#define FIELD_RECORD_ERASE(slot) (registers.CR&=~FLASH_CR_LOCK, memset((void *)FIELD_RECORD(slot),0xff,sizeof pages[0]), ++erases)
 // Flash can only clear bits. A worn cell loses one more.
-#define FIELD_RECORD_PUT(at, half) (*(uint16_t *)(at) &= (half) & (write_fails ? 0xfffe : 0xffff))
+#define FIELD_RECORD_PUT(at, half) locked_put((uint16_t *)(at), (half), write_fails ? 0xfffe : 0xffff)
 #define FIELD_PENDING(slot) ((const field_pending_t *)(FIELD_RECORD(slot)+1))
 static field_state_t state;
 static void calculate_gamma(void) {}
@@ -133,6 +149,10 @@ int main(void)
     assert(cabs(measured[0][i][0]+I*measured[0][i][1]-expected)<3e-4);
   }
   assert(field_center_terms(terms) && fabsf(terms[0][0]-0.03f)<1e-4f);
+
+  // The first capture after power-on writes to a blank tail with no erase before it.
+  registers.CR=FLASH_CR_LOCK;
+  assert(field_capture_band(&field_bands[7],7,0) && field_slot_ok(band,5));
 
   // A second run leaves the calibration alone until LOAD, however it ends.
   uint16_t before[sizeof(field_record_t)/2];

@@ -994,7 +994,11 @@ static void render(void)
     gfx_text(12,52,names[s->step],F_L,C_LIME,C_BG);
     say(90,s->cable?"Fit it where the cable will be":"Fit it at the antenna end",C_TEXT);
     say(114,s->cable?"connected.":"of the feed cable.",C_TEXT);
-    if (s->failed) say(150,"That did not work. Start again.",C_CORAL);
+    if (s->failed) {
+      if (s->cable) plot_printf(text,sizeof text,"That did not work. Start again.");
+      else plot_printf(text,sizeof text,"%s did not work. Start again.",band_at(s->count)->label);
+      say(150,text,C_CORAL);
+    }
     else say(150,s->step<2?"Cancel keeps the old calibration.":"This replaces the old calibration.",C_MUTED);
     break;
   }
@@ -1570,6 +1574,7 @@ static void activate(int id)
       char text[32];
       plot_printf(text,sizeof text,"Measuring %s   %d / %d",band_at(b)->label,b+1,FIELD_BAND_COUNT);
       gfx_field(12,150,300,ALIGN_LEFT,text,F_M,C_LIME,C_BG);
+      s->count=b;
       s->failed=!field_capture_band(band_at(b),b,s->step);
     }
     if (s->failed) {
@@ -1583,7 +1588,7 @@ static void activate(int id)
     s->compare=false;
     memset(s->ref,0,sizeof s->ref);
     ++s->generation;
-    if (!s->cal) { s->failed=true; s->step=0; show(STANDARDS); return; }
+    if (!s->cal) { s->failed=true; s->count=s->band; s->step=0; show(STANDARDS); return; }
     show(CONNECT);
     break;
   case CONNECT:
